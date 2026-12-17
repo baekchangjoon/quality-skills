@@ -6,8 +6,10 @@ Agent Skills ([agentskills.io](https://agentskills.io) format) for software qual
 |---|---|
 | [junit-unslop](skills/junit-unslop/SKILL.md) | Finds and fixes AI-generated JUnit 5 / Mockito / AssertJ / Spring tests that verify nothing or break easily |
 | [restassured-unslop](skills/restassured-unslop/SKILL.md) | Same for REST Assured API tests, including out-of-process black-box API test repos |
+| [restassured-semgrep](skills/restassured-semgrep/SKILL.md) | Semgrep rule set (15 rules) for REST Assured tests, plus a PR workflow that checks only changed test files. Static: reads code, never calls the server |
+| [openapi-contract-filter](skills/openapi-contract-filter/SKILL.md) | Wires the OpenAPI validator into REST Assured tests as one global filter, so every request and response is checked against the spec. Runtime: needs the spec and a running server |
 
-Each skill has three modes:
+The two unslop skills have three modes:
 
 - **Fix mode** (default): find, fix, prove each fix with fault injection, report before/after.
 - **Review mode**: read-only, diff-only, evidence-required findings in a fixed JSON format a PR bot can post. Advisory only. See `references/review-mode.md`.
@@ -45,6 +47,29 @@ Notes from testing (PMD 7.30.0):
 - For REST Assured, only `statusCode` and `statusLine` are added as assertion names. `body`, `header`, `contentType` and `spec` also exist on the request side, so adding them would let tests with no assertion pass. A test whose only check is `.then().spec(responseSpec)` is a known false positive.
 - Set `RUN_PMD: 'false'` in the workflow to skip PMD (regex rules only, no build).
 
+## Semgrep check on pull requests (restassured-semgrep)
+
+1. Put `skills/restassured-semgrep` under `.claude/skills/` in the test repo.
+2. Copy `skills/restassured-semgrep/assets/restassured-semgrep.yml` to `.github/workflows/`.
+3. Open a PR that changes a REST Assured test. Only changed `.java` files that import `io.restassured` are scanned, and only findings on added lines count (`SCOPE: files` for whole files).
+
+Blocking rules: loose status codes (`ra-loose-status-code`), `.then()` with no assertion (`ra-then-without-assertion`), swallowed AssertionError (`ra-swallowed-assertion-error`), token literals (`ra-hardcoded-bearer-token`), and an added `// nosemgrep` with no rule id and reason. The other 11 rules are warnings (annotations). Results are also saved as SARIF; set `UPLOAD_SARIF: 'true'` to send them to GitHub code scanning (private repos need GitHub Code Security).
+
+Limits: Semgrep sees the shape of the code, not the spec, and Semgrep OSS does not follow calls into other files, so assertions moved into helper methods can cause `ra-status-only` false positives. Tested with Semgrep 1.189.0. Run locally:
+
+```bash
+pip install semgrep
+python3 skills/restassured-semgrep/scripts/semgrep_gate.py --base origin/main   # or --all
+```
+
+## OpenAPI contract check (openapi-contract-filter)
+
+1. Add `com.atlassian.oai:openapi-request-validator-restassured:3.0.0` (test scope, Java 21+; `swagger-request-validator-restassured:2.46.1` for Java 8–17) and copy the extension from `assets/` into the test sources. No test class changes: JUnit auto-detection registers it. See `references/wiring.md` for Maven and Gradle.
+2. Run the tests against a running server with `-Dcontract.spec=<path or URL>` (or `CONTRACT_SPEC`). A response that breaks the spec fails the test even if the test's own assertions pass.
+3. In CI, copy `assets/openapi-contract.yml` to `.github/workflows/`. It runs on PRs and by hand with spec and base URL inputs, can start the server first, and fails on contract violations or when no call was validated.
+
+Limits: it checks only the calls the tests make, a loose spec (no `required`, no error responses) lets bad responses pass, and it does not check business values. Request-side checks default to WARN so negative tests can send invalid requests; unknown paths and methods stay errors.
+
 ## Review bot (optional)
 
 Run review mode twice on the same commit, then filter with the deterministic helper:
@@ -60,8 +85,12 @@ It keeps only findings both runs agree on, whose quoted evidence matches the rea
 
 ```
 skills/<skill-name>/      one Agent Skill per folder (SKILL.md, references/, scripts/, assets/)
-tests/selftest.sh         gate self-test on fixtures (run by .github/workflows/selftest.yml)
+tests/selftest.sh         unslop gate self-test on fixtures (run by .github/workflows/selftest.yml)
+tests/semgrep-selftest.sh Semgrep rule tests + Semgrep PR gate on the same fixtures
+tests/openapi-selftest.sh contract filter against a stub server (good, bad, no spec), REST Assured 5 and 7
+tests/make-fixture-repo.sh builds the throwaway git repo (base branch + PR branch) the gate tests use
 tests/fixtures/           base and PR versions of sample test files
+tests/openapi-sample/     sample spec, stub server and Maven test project for the contract filter
 tests/expected/           expected findings per skill
 ```
 

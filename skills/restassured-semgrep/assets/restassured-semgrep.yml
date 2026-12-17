@@ -1,0 +1,70 @@
+# REST Assured Semgrep gate: static checks on the API test code a pull request changes.
+# Copy to .github/workflows/restassured-semgrep.yml in a repository that has
+# restassured-semgrep under .claude/skills/ (or change SKILL_DIR).
+#
+# - Static only: reads code, never starts the server or sends a request.
+# - Checks changed .java files that import io.restassured, and by default only
+#   findings on lines the PR adds (SCOPE: lines). SCOPE: files reports the whole file.
+# - Rules with metadata.gate: block fail the check (::error). Others are ::warning.
+# - Writes SARIF and keeps it as a build artifact. Uploading it to GitHub code scanning
+#   (UPLOAD_SARIF) needs code scanning enabled; on private repositories that needs
+#   GitHub Code Security (Advanced Security). Annotations work without it.
+name: restassured-semgrep
+
+on:
+  pull_request:
+    paths:
+      - '**/*.java'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restassured-semgrep-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write   # only used when UPLOAD_SARIF is 'true'
+    env:
+      SKILL_DIR: .claude/skills/restassured-semgrep
+      SEMGREP_VERSION: '1.189.0'
+      SCOPE: lines             # lines | files
+      UPLOAD_SARIF: 'false'    # 'true' to send results to GitHub code scanning
+      BASE_REF: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # the base branch must exist for git diff
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Semgrep
+        run: python -m pip install --disable-pip-version-check "semgrep==${SEMGREP_VERSION}"
+
+      - name: Semgrep gate
+        run: |
+          python "$SKILL_DIR/scripts/semgrep_gate.py" \
+            --base "origin/$BASE_REF" --scope "$SCOPE" \
+            --format github --sarif semgrep.sarif
+
+      - name: Keep SARIF
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: restassured-semgrep-sarif
+          path: semgrep.sarif
+          retention-days: 14
+
+      - name: Upload SARIF to code scanning
+        if: always() && env.UPLOAD_SARIF == 'true' && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: semgrep.sarif
+          category: restassured-semgrep

@@ -1,4 +1,4 @@
-# Runs the gate self-test whenever the skills or tests change in this repository.
+# Runs the skill self-tests whenever the skills or tests change in this repository.
 name: selftest
 on:
   push:
@@ -17,4 +17,44 @@ jobs:
       - name: Scripts parse
         run: |
           for f in skills/*/scripts/*.sh tests/*.sh; do bash -n "$f"; done
-          python3 -m py_compile skills/*/scripts/*.py
+          python3 -m py_compile skills/*/scripts/*.py tests/openapi-sample/*.py
+
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Semgrep
+        run: python -m pip install --quiet semgrep==1.189.0 pyyaml
+      - name: restassured-semgrep self-test
+        run: bash tests/semgrep-selftest.sh
+      - name: Workflow templates parse
+        run: |
+          python - <<'PY'
+          import glob, yaml
+          for path in sorted(glob.glob("skills/*/assets/*.yml")):
+              data = yaml.safe_load(open(path, encoding="utf-8"))
+              assert "jobs" in data, path
+              print("ok", path)
+          PY
+
+  openapi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        rest-assured: ['5', '7']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: tests/openapi-sample/pom.xml
+      - name: openapi-contract-filter self-test (REST Assured ${{ matrix.rest-assured }})
+        run: bash tests/openapi-selftest.sh ${{ matrix.rest-assured == '7' && '-Pra7' || '' }}

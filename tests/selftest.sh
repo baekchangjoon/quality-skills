@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Self-test for the deterministic unslop gates (no PMD, no network).
-# Builds a throwaway git repo from tests/fixtures (base commit, then the PR commit),
+# Builds a throwaway git repo from tests/fixtures (tests/make-fixture-repo.sh),
 # runs each skill's gate against the base, and compares the findings with tests/expected/.
 # Usage: bash tests/selftest.sh [--update]   (--update rewrites the expected files)
 set -euo pipefail
@@ -8,28 +8,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-place() {  # copy fixtures into the layout a Java project would have
-  local from="$1"
-  for file in "$from"/*.java; do
-    case "$(basename "$file")" in
-      Main.java) dest=src/main/java/demo ;;
-      *IT.java)  dest=src/test/java/api ;;
-      *)         dest=src/test/java/demo ;;
-    esac
-    mkdir -p "$work/repo/$dest"
-    cp "$file" "$work/repo/$dest/"
-  done
-}
-
-mkdir -p "$work/repo"
-place "$root/tests/fixtures/base"
-git -C "$work/repo" init -q -b main
-git -C "$work/repo" -c user.email=selftest@example.com -c user.name=selftest add -A
-git -C "$work/repo" -c user.email=selftest@example.com -c user.name=selftest commit -qm base
-git -C "$work/repo" checkout -qb pr
-place "$root/tests/fixtures/pr"
-git -C "$work/repo" -c user.email=selftest@example.com -c user.name=selftest add -A
-git -C "$work/repo" -c user.email=selftest@example.com -c user.name=selftest commit -qm pr
+bash "$root/tests/make-fixture-repo.sh" "$work/repo"
 
 failed=0
 for skill in junit-unslop restassured-unslop; do

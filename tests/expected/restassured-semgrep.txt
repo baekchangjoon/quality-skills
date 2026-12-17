@@ -1,0 +1,14 @@
+exit 1
+block ra-nosemgrep-without-reason src/test/java/api/SuppressedApiIT.java:9
+warn ra-no-error-case-in-class src/test/java/api/UserApiIT.java:7
+warn ra-existence-only-body src/test/java/api/UserApiIT.java:11
+block ra-loose-status-code src/test/java/api/UserApiIT.java:19
+block ra-then-without-assertion src/test/java/api/UserApiIT.java:25
+warn ra-log-all src/test/java/api/UserApiIT.java:29
+block ra-then-without-assertion src/test/java/api/UserApiIT.java:29
+block ra-swallowed-assertion-error src/test/java/api/UserApiIT.java:33
+warn ra-status-only src/test/java/api/UserApiIT.java:34
+warn ra-hardcoded-base-uri src/test/java/api/UserApiIT.java:40
+block ra-hardcoded-bearer-token src/test/java/api/UserApiIT.java:40
+warn ra-hardcoded-credentials src/test/java/api/UserApiIT.java:40
+warn ra-thread-sleep src/test/java/api/UserApiIT.java:44

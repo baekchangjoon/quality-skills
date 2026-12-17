@@ -1,0 +1,102 @@
+# OpenAPI contract check: runs the REST Assured black-box tests against a running server
+# with every request and response validated against an OpenAPI spec.
+# Copy to .github/workflows/openapi-contract.yml in the test repository, after wiring
+# ContractValidationExtension into the tests (see the skill's SKILL.md).
+#
+# - Runtime check: it needs the spec AND a reachable server (SUT). A loose spec
+#   (no required fields, no types, missing error responses) lets bad responses pass.
+# - Fails on contract violations, on zero validated calls (spec or filter not wired),
+#   and, with FAIL_ON: any (default), on any other failing test too.
+# - Run by hand (Actions > openapi-contract > Run workflow) to point at another spec or server.
+name: openapi-contract
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: OpenAPI spec path in this repo, or an http(s) URL
+        required: false
+      base_url:
+        description: Base URL of the running server under test
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openapi-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Spec and server. Inputs win, then repository variables, then these defaults.
+      CONTRACT_SPEC: ${{ inputs.spec || vars.CONTRACT_SPEC || 'src/test/resources/openapi.yaml' }}
+      API_BASE_URL: ${{ inputs.base_url || vars.API_BASE_URL || 'http://localhost:8080' }}
+      CONTRACT_REQUIRED: 'true'          # fail when the spec is not set
+      CONTRACT_REQUEST_LEVEL: WARN       # request-side checks: ERROR | WARN | IGNORE
+      CONTRACT_LEVELS: ''                # e.g. validation.response.body.schema.additionalProperties=IGNORE
+      FAIL_ON: any                       # any | contract (contract = ignore non-contract test failures)
+      JAVA_VERSION: '21'                 # openapi-request-validator 3.x needs Java 21+
+      # Optional: start the server in this job (leave empty when it already runs elsewhere).
+      SUT_START: ''                      # e.g. docker compose -f docker-compose.test.yml up -d
+      SUT_HEALTH_URL: ''                 # e.g. http://localhost:8080/actuator/health
+      # Test command. Empty = mvn verify (pom.xml) or ./gradlew test. Must pass the base URL
+      # the way your tests read it; API_BASE_URL is also in the environment.
+      TEST_COMMAND: ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: ${{ hashFiles('pom.xml') != '' && 'maven' || 'gradle' }}
+
+      - name: Start server under test
+        if: env.SUT_START != ''
+        run: bash -c "$SUT_START"
+
+      - name: Wait for server
+        if: env.SUT_HEALTH_URL != ''
+        run: bash .claude/skills/openapi-contract-filter/scripts/wait-for-url.sh "$SUT_HEALTH_URL" 180
+
+      - name: Run tests with contract validation
+        id: tests
+        run: |
+          rm -rf target/contract-validation build/contract-validation
+          cmd="$TEST_COMMAND"
+          if [ -z "$cmd" ]; then
+            if [ -f pom.xml ]; then
+              cmd='mvn -B -ntp verify -Dapi.baseUrl="$API_BASE_URL"'
+            else
+              cmd='./gradlew test --no-daemon -Dapi.baseUrl="$API_BASE_URL"'
+            fi
+          fi
+          echo "running: $cmd"
+          set +e
+          bash -c "$cmd"
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Contract report
+        if: always()
+        run: |
+          python3 .claude/skills/openapi-contract-filter/scripts/contract_report.py \
+            --test-exit "${{ steps.tests.outputs.exit || 1 }}" --fail-on "$FAIL_ON" --format github
+
+      - name: Keep reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openapi-contract-reports
+          path: |
+            **/target/contract-validation/
+            **/build/contract-validation/
+            **/target/surefire-reports/
+            **/target/failsafe-reports/
+            **/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
