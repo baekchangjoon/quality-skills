@@ -1,10 +1,10 @@
 ---
 name: restassured-semgrep
-description: Runs a Semgrep rule set for REST Assured API tests in Java and fixes what it finds. Static only (reads code, never calls the server), so it works on out-of-process black-box API test repositories. Catches loose or status-only checks, then() with no assertion, swallowed AssertionError, token literals, existence-only body checks, writes with no follow-up read, sleeps, hard-coded hosts and credentials, log().all(), relaxed HTTPS, and classes with no 4xx case. Includes a PR workflow that checks only changed test files, blocks on high-precision rules and reports the rest as annotations and SARIF. Use when asked to run Semgrep on REST Assured tests, add a Semgrep check for API tests to CI, or fix Semgrep findings in API tests.
+description: Runs a Semgrep rule set for REST Assured API tests in Java and fixes what it finds. Static only (reads code, never calls the server), so it works on out-of-process black-box API test repositories. Catches loose or status-only checks, then() with no assertion, swallowed AssertionError, token literals, existence-only body checks, writes with no follow-up read, sleeps, hard-coded hosts and credentials, log().all(), relaxed HTTPS, and classes with no 4xx case. Includes a PR workflow that checks only changed test files, blocks on high-precision rules and reports the rest as annotations and SARIF. Accepts a target list and assertion helper list from restassured-index-source or restassured-index-jdeps, so tests without an io.restassured import are checked and helper-checked tests stop raising status-only warnings. Use when asked to run Semgrep on REST Assured tests, add a Semgrep check for API tests to CI, or fix Semgrep findings in API tests.
 compatibility: Semgrep (OSS, tested with 1.189.0) and Python 3. Git for diff scope. Java tests using io.restassured. No network needed with --metrics=off.
 metadata:
   author: baekchangjoon
-  version: "1.0.0"
+  version: "1.1.0"
   language: ko
 ---
 
@@ -15,7 +15,8 @@ REST Assured 테스트 코드를 Semgrep 규칙으로 정적 검사하고, 찾�
 ## 무엇을 잡고 무엇을 못 잡나 (먼저 읽기)
 
 - **모양만 본다.** `statusCode(200)` 뒤에 본문 단언이 있는지는 알지만, 그 단언 값이 명세와 맞는지는 모른다. 응답 계약 검증은 openapi-contract-filter 스킬(실행 시점 검사)이 맡는다.
-- **파일 하나만 본다.** Semgrep OSS(무료판)는 파일 사이 분석을 하지 않는다. 단언을 헬퍼 메서드(`assertUser(response)`)나 공통 `ResponseSpecification` 으로 옮긴 테스트는 그 안을 따라가지 못해 `ra-status-only` 같은 경고가 오탐이 될 수 있다. 같은 파일 안 상수는 따라간다 (상수 전파).
+- **파일 하나만 본다.** Semgrep OSS(무료판)는 파일 사이 분석을 하지 않는다. 단언을 헬퍼 메서드(`assertUser(response)`)나 공통 `ResponseSpecification` 으로 옮긴 테스트는 그 안을 따라가지 못해 `ra-status-only` 같은 경고가 오탐이 될 수 있다. 같은 파일 안 상수는 따라간다 (상수 전파). 헬퍼 목록을 `--assert-helpers` 로 주면 그 헬퍼를 부르는 메서드에서는 `ra-status-only` 를 내지 않는다 (아래 1절).
+- **import한 파일만 본다.** 기본 대상은 `io.restassured` 를 import하는 파일이다. 부모 클래스나 헬퍼 덕에 import 없이 REST Assured를 쓰는 테스트는 빠진다. restassured-index-source(소스 파싱, 빌드 불필요) 또는 restassured-index-jdeps(컴파일된 클래스)로 만든 목록을 `--targets` 로 주면 함께 검사한다.
 - `ra-no-error-case-in-class` 는 그 클래스 안만 본다. 오류 테스트를 다른 클래스에 모아 두는 팀이면 무시하거나 규칙을 끈다.
 - **폴더로 돌리면 테스트가 빠진다.** Semgrep 기본 무시 목록이 `test/`, `tests/` 폴더를 건너뛰어 `semgrep scan src/test/java` 는 0건이 나온다. 이 스킬의 스크립트는 파일을 하나씩 넘겨서 이 문제가 없다. 직접 돌릴 때도 파일 경로를 넘긴다.
 
@@ -33,7 +34,14 @@ python3 scripts/semgrep_gate.py --all                      # 저장소의 REST A
 python3 scripts/semgrep_gate.py --format json --all > semgrep-findings.json
 ```
 
-- 대상: `io.restassured` 를 import하는 `.java` 파일.
+- 대상: `io.restassured` 를 import하는 `.java` 파일, 그리고 `--targets FILE` 에 적힌 파일 (한 줄에 하나, 저장소 루트 기준 경로). PR 모드에서는 이 중 바뀐 파일만 본다.
+- `--assert-helpers FILE`: 단언 헬퍼 이름 목록 (한 줄에 하나). 규칙 파일의 `ra-status-only` 안 `# assert-helpers:` 표시 자리에 이름마다 `pattern-not-inside` 를 넣은 임시 규칙으로 돈다. 다른 규칙, 차단 규칙, 줄 범위는 그대로다.
+
+  ```bash
+  bash ../restassured-index-source/scripts/ra-source-index.sh --root . --out ra-index
+  python3 scripts/semgrep_gate.py --base origin/main \
+    --targets ra-index/targets.txt --assert-helpers ra-index/helpers.txt
+  ```
 - 종료 코드: 0 통과, 1 차단(block) 규칙 발견, 2 도구 오류(Semgrep 없음·규칙 오류). 2는 "문제 없음"이 아니다.
 - 출력 한 줄 = `수준 규칙 파일:줄 메시지`. 줄 번호는 Semgrep 관례대로 **식이 시작하는 줄**이다. 여러 줄 체인이면 `given()` 줄을 가리킨다.
 
@@ -76,6 +84,6 @@ python3 scripts/semgrep_gate.py --format json --all > semgrep-findings.json
 조정:
 
 - `SCOPE: files` 로 바꾸면 바뀐 파일 전체를 본다. 클래스 단위 규칙(`ra-no-error-case-in-class`)은 클래스 선언 줄이 추가됐을 때만 줄 범위에 걸린다.
-- 규칙의 수준은 `rules/restassured.yml` 의 `metadata.gate`(block/warn)로 정한다. 오탐이 잦은 규칙은 block에서 warn으로 내린다. 팀 헬퍼 이름이 있으면 `ra-status-only` 의 `pattern-not-inside` 에 더한다.
+- 규칙의 수준은 `rules/restassured.yml` 의 `metadata.gate`(block/warn)로 정한다. 오탐이 잦은 규칙은 block에서 warn으로 내린다. 팀 헬퍼 이름은 `--assert-helpers` 파일로 넘긴다 (규칙 파일을 고치지 않아도 된다). 대상 목록과 헬퍼 목록까지 자동으로 만들려면 restassured-index-source 나 restassured-index-jdeps 의 워크플로 템플릿을 이 템플릿 대신 쓴다.
 - 규칙을 바꾸면 `rules/restassured.java` 에 `// ruleid:` / `// ok:` 사례를 더하고 `semgrep --test --metrics=off rules/` 로 확인한다.
 - `UPLOAD_SARIF: 'true'` 는 GitHub code scanning이 켜진 저장소에서만 쓴다 (비공개 저장소는 GitHub Code Security 필요).

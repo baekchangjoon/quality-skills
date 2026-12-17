@@ -58,3 +58,24 @@ jobs:
           cache-dependency-path: tests/openapi-sample/pom.xml
       - name: openapi-contract-filter self-test (REST Assured ${{ matrix.rest-assured }})
         run: bash tests/openapi-selftest.sh ${{ matrix.rest-assured == '7' && '-Pra7' || '' }}
+
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: |
+            skills/restassured-index-source/tool/pom.xml
+            tests/index-sample/pom.xml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Semgrep
+        run: python -m pip install --quiet semgrep==1.189.0
+      - name: restassured-index-source and restassured-index-jdeps self-test
+        run: bash tests/index-selftest.sh

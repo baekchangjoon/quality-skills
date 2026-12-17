@@ -1,0 +1,73 @@
+# REST Assured Semgrep gate with a source index (no build of this repository).
+# Copy to .github/workflows/ in a repository that has restassured-index-source and
+# restassured-semgrep under .claude/skills/. Use it instead of restassured-semgrep.yml.
+#
+# 1. Builds the restassured-index-source jar (cached Maven) and indexes the test sources:
+#    files that reach REST Assured through base classes or helpers, generated tests that use a
+#    wrapper library, and assertion helpers.
+# 2. Runs the restassured-semgrep gate on the files the PR changed that import io.restassured
+#    or are in the index. Same rules, same blocking rules, same changed-lines scope.
+name: restassured-semgrep
+
+on:
+  pull_request:
+    paths:
+      - '**/*.java'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restassured-semgrep-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      INDEX_DIR: .claude/skills/restassured-index-source
+      GATE_DIR: .claude/skills/restassured-semgrep
+      SEMGREP_VERSION: '1.189.0'
+      SCOPE: lines             # lines | files
+      BASE_REF: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # the base branch must exist for git diff
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: .claude/skills/restassured-index-source/tool/pom.xml
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Semgrep
+        run: python -m pip install --disable-pip-version-check "semgrep==${SEMGREP_VERSION}"
+
+      - name: Index REST Assured tests (source)
+        run: bash "$INDEX_DIR/scripts/ra-source-index.sh" --root . --out "$RUNNER_TEMP/ra-index"
+
+      - name: Semgrep gate
+        run: |
+          python "$GATE_DIR/scripts/semgrep_gate.py" \
+            --base "origin/$BASE_REF" --scope "$SCOPE" \
+            --targets "$RUNNER_TEMP/ra-index/targets.txt" \
+            --assert-helpers "$RUNNER_TEMP/ra-index/helpers.txt" \
+            --format github --sarif semgrep.sarif
+
+      - name: Keep index and SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: restassured-semgrep
+          path: |
+            ${{ runner.temp }}/ra-index
+            semgrep.sarif
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,3 +1,7 @@
 dist/
 __pycache__/
 *.pyc
+
+# built tools and sample build output
+skills/*/tool/target/
+tests/index-sample/target/

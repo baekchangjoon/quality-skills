@@ -1,0 +1,8 @@
+target generated/sample/gen/GeneratedOrderTest.java shape
+target src/test/java/sample/OrderApiTest.java resolved
+target src/test/java/sample/PaymentApiTest.java resolved
+target src/test/java/sample/support/ApiBase.java import
+helper assertOrder response
+helper expectError response
+helper assertPaidOrder response
+helper assertFirstOrder calls-helper

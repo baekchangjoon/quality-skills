@@ -1,0 +1,8 @@
+target src/test/java/sample/OrderApiTest.java bytecode
+target src/test/java/sample/PaymentApiTest.java bytecode
+target src/test/java/sample/support/ApiBase.java bytecode
+helper assertFirstOrder calls-helper
+helper assertOrder response
+helper assertPaidOrder response
+helper expectError response
+no-class generated/sample/gen/GeneratedOrderTest.java

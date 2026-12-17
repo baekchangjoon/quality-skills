@@ -1,0 +1,19 @@
+[import] exit 0, 1 files
+[import] warn ra-no-error-case-in-class src/test/java/sample/support/ApiBase.java:11
+[import] warn ra-hardcoded-base-uri src/test/java/sample/support/ApiBase.java:14
+[source] exit 1, 4 files
+[source] warn ra-no-error-case-in-class generated/sample/gen/GeneratedOrderTest.java:9
+[source] warn ra-status-only generated/sample/gen/GeneratedOrderTest.java:12
+[source] warn ra-no-error-case-in-class src/test/java/sample/OrderApiTest.java:10
+[source] block ra-loose-status-code src/test/java/sample/OrderApiTest.java:14
+[source] warn ra-write-without-follow-up src/test/java/sample/OrderApiTest.java:14
+[source] warn ra-status-only src/test/java/sample/OrderApiTest.java:19
+[source] warn ra-no-error-case-in-class src/test/java/sample/support/ApiBase.java:11
+[source] warn ra-hardcoded-base-uri src/test/java/sample/support/ApiBase.java:14
+[jdeps] exit 1, 3 files
+[jdeps] warn ra-no-error-case-in-class src/test/java/sample/OrderApiTest.java:10
+[jdeps] block ra-loose-status-code src/test/java/sample/OrderApiTest.java:14
+[jdeps] warn ra-write-without-follow-up src/test/java/sample/OrderApiTest.java:14
+[jdeps] warn ra-status-only src/test/java/sample/OrderApiTest.java:19
+[jdeps] warn ra-no-error-case-in-class src/test/java/sample/support/ApiBase.java:11
+[jdeps] warn ra-hardcoded-base-uri src/test/java/sample/support/ApiBase.java:14

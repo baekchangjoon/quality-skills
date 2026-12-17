@@ -1,0 +1,79 @@
+# REST Assured Semgrep gate with a bytecode index (jdeps). Needs this repository to compile
+# its tests. Copy to .github/workflows/ in a repository that has restassured-index-jdeps and
+# restassured-semgrep under .claude/skills/. Use it instead of restassured-semgrep.yml.
+#
+# 1. Compiles the tests (does not run them) and reads the test classes with jdeps and javap:
+#    files whose classes use REST Assured (also through helpers, base classes or external
+#    test libraries) and assertion helpers.
+# 2. Runs the restassured-semgrep gate on the files the PR changed that import io.restassured
+#    or are in the index. Same rules, same blocking rules, same changed-lines scope.
+#    Test sources outside the build (for example generated tests) are listed in index.json
+#    but not added; use restassured-index-source for those.
+name: restassured-semgrep
+
+on:
+  pull_request:
+    paths:
+      - '**/*.java'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restassured-semgrep-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      INDEX_DIR: .claude/skills/restassured-index-jdeps
+      GATE_DIR: .claude/skills/restassured-semgrep
+      SEMGREP_VERSION: '1.189.0'
+      SCOPE: lines             # lines | files
+      BASE_REF: ${{ github.base_ref }}
+      # Maven: mvn -q -B -DskipTests test-compile   Gradle: ./gradlew -q testClasses
+      BUILD: mvn -q -B -DskipTests test-compile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # the base branch must exist for git diff
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'   # the JDK your build needs
+          cache: maven         # gradle for Gradle projects
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Semgrep
+        run: python -m pip install --disable-pip-version-check "semgrep==${SEMGREP_VERSION}"
+
+      - name: Compile tests
+        run: $BUILD
+
+      - name: Index REST Assured tests (jdeps)
+        run: python "$INDEX_DIR/scripts/ra_jdeps_index.py" --root . --out "$RUNNER_TEMP/ra-index"
+
+      - name: Semgrep gate
+        run: |
+          python "$GATE_DIR/scripts/semgrep_gate.py" \
+            --base "origin/$BASE_REF" --scope "$SCOPE" \
+            --targets "$RUNNER_TEMP/ra-index/targets.txt" \
+            --assert-helpers "$RUNNER_TEMP/ra-index/helpers.txt" \
+            --format github --sarif semgrep.sarif
+
+      - name: Keep index and SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: restassured-semgrep
+          path: |
+            ${{ runner.temp }}/ra-index
+            semgrep.sarif
+          if-no-files-found: ignore
+          retention-days: 14

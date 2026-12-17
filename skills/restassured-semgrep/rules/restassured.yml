@@ -121,6 +121,8 @@ rules:
           $T $M(...) { ... $X.jsonPath(); ... }
       - pattern-not-inside: |
           $T $M(...) { ... $X.as(...); ... }
+      # assert-helpers: semgrep_gate.py --assert-helpers inserts one exclusion per helper here
+      # (a method that checks a response it is given, found by restassured-index-*)
 
   - id: ra-existence-only-body
     languages: [java]

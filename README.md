@@ -7,6 +7,8 @@ Agent Skills ([agentskills.io](https://agentskills.io) format) for software qual
 | [junit-unslop](skills/junit-unslop/SKILL.md) | Finds and fixes AI-generated JUnit 5 / Mockito / AssertJ / Spring tests that verify nothing or break easily |
 | [restassured-unslop](skills/restassured-unslop/SKILL.md) | Same for REST Assured API tests, including out-of-process black-box API test repos |
 | [restassured-semgrep](skills/restassured-semgrep/SKILL.md) | Semgrep rule set (15 rules) for REST Assured tests, plus a PR workflow that checks only changed test files. Static: reads code, never calls the server |
+| [restassured-index-source](skills/restassured-index-source/SKILL.md) | Finds the test files that reach REST Assured (through base classes, helpers or a wrapper library, with no import) and the assertion helpers, by parsing the source. No build. Feeds restassured-semgrep `--targets` / `--assert-helpers` |
+| [restassured-index-jdeps](skills/restassured-index-jdeps/SKILL.md) | Same from compiled test classes with jdeps and javap. Needs a build; sees types from external test libraries |
 | [openapi-contract-filter](skills/openapi-contract-filter/SKILL.md) | Wires the OpenAPI validator into REST Assured tests as one global filter, so every request and response is checked against the spec. Runtime: needs the spec and a running server |
 
 The two unslop skills have three modes:
@@ -62,6 +64,27 @@ pip install semgrep
 python3 skills/restassured-semgrep/scripts/semgrep_gate.py --base origin/main   # or --all
 ```
 
+### Wider targets and helper-aware status checks (restassured-index-*)
+
+By default only files that import `io.restassured` are scanned, so tests that use REST Assured through a base class or helper are skipped. Two separate tools build a target list and an assertion helper list for the gate:
+
+| | restassured-index-source | restassured-index-jdeps |
+|---|---|---|
+| Reads | `.java` sources (JavaParser with symbol resolution) | compiled test classes (`jdeps`, `javap`) |
+| Build of the repo | not needed | needed (`mvn test-compile` / `gradle testClasses`); exits 2 with a hint if there are no classes |
+| Finds | import, resolved through base classes/helpers, wrapper libraries by `given()...then()` shape | any class that depends on `io.restassured`, also through external jars |
+| Misses | external jar helpers it cannot resolve, generated code (Lombok), reflection | sources outside the build (listed in `index.json`), inlined constants, reflection |
+| Speed (10 sample repos) | about 1 s per repo | 30 s to 2.5 min build per repo, then about 1 s |
+
+```bash
+bash skills/restassured-index-source/scripts/ra-source-index.sh --root . --out ra-index
+#   or: mvn -q -DskipTests test-compile && python3 skills/restassured-index-jdeps/scripts/ra_jdeps_index.py --root . --out ra-index
+python3 skills/restassured-semgrep/scripts/semgrep_gate.py --base origin/main \
+  --targets ra-index/targets.txt --assert-helpers ra-index/helpers.txt
+```
+
+`--targets` adds files (PR mode still checks only changed files and added lines). `--assert-helpers` turns off `ra-status-only` in methods that call a listed helper; the blocking rules are unchanged. Each tool has a PR workflow template in its `assets/` folder that replaces `restassured-semgrep.yml`.
+
 ## OpenAPI contract check (openapi-contract-filter)
 
 1. Add `com.atlassian.oai:openapi-request-validator-restassured:3.0.0` (test scope, Java 21+; `swagger-request-validator-restassured:2.46.1` for Java 8–17) and copy the extension from `assets/` into the test sources. No test class changes: JUnit auto-detection registers it. See `references/wiring.md` for Maven and Gradle.
@@ -85,12 +108,15 @@ It keeps only findings both runs agree on, whose quoted evidence matches the rea
 
 ```
 skills/<skill-name>/      one Agent Skill per folder (SKILL.md, references/, scripts/, assets/)
+skills/restassured-index-source/tool/  Maven project for the JavaParser index jar (built on first use)
 tests/selftest.sh         unslop gate self-test on fixtures (run by .github/workflows/selftest.yml)
 tests/semgrep-selftest.sh Semgrep rule tests + Semgrep PR gate on the same fixtures
 tests/openapi-selftest.sh contract filter against a stub server (good, bad, no spec), REST Assured 5 and 7
+tests/index-selftest.sh   both restassured-index tools on tests/index-sample, then the Semgrep gate with each index
 tests/make-fixture-repo.sh builds the throwaway git repo (base branch + PR branch) the gate tests use
 tests/fixtures/           base and PR versions of sample test files
 tests/openapi-sample/     sample spec, stub server and Maven test project for the contract filter
+tests/index-sample/       sample Maven test project (base class, helpers, generated test outside the build)
 tests/expected/           expected findings per skill
 ```
 

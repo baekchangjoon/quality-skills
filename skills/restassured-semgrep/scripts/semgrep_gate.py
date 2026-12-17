@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run the REST Assured Semgrep rules on the test files a pull request changes.
 
-- Files: Java files changed since --base (added, modified, renamed) that import io.restassured.
-  Or pass files explicitly after --.
+- Files: Java files changed since --base (added, modified, renamed) that import io.restassured,
+  plus those listed in --targets. Or pass files explicitly after --.
 - Scope: by default a finding counts only if its line range touches a line the PR added
   (--scope lines). --scope files reports every finding in the changed files.
 - Gate: rules with metadata.gate == block fail the run (exit 1). Others are warnings.
@@ -14,17 +14,26 @@ Usage:
   python3 semgrep_gate.py --base origin/main [--format github] [--sarif semgrep.sarif]
   python3 semgrep_gate.py --scope files -- src/test/java/api/UserApiIT.java
   python3 semgrep_gate.py --all            # every tracked REST Assured file, whole files
+  python3 semgrep_gate.py --targets ra-index/targets.txt --assert-helpers ra-index/helpers.txt
+
+--targets FILE: extra target files, one path per line relative to the repo root (written by
+  restassured-index-source or restassured-index-jdeps). They are added to the files that import
+  io.restassured; in PR mode only the changed ones are checked, as before.
+--assert-helpers FILE: names of methods that check a response they are given. ra-status-only
+  is not reported in a method that calls one of them. Other rules are unchanged.
 
 Semgrep's default ignore list skips folders named test/ or tests/ (so src/test/java) when
 you scan a folder. This script always passes files explicitly, which Semgrep does scan.
 """
 import argparse
+import atexit
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = os.path.normpath(os.path.join(HERE, "..", "rules", "restassured.yml"))
@@ -32,6 +41,8 @@ RA_IMPORT = re.compile(r"\bio\.restassured\b")
 NOSEMGREP = re.compile(r"nosemgrep")
 NOSEMGREP_OK = re.compile(r"nosemgrep\s*:\s*[\w.-]+(?:\s*,\s*[\w.-]+)*\s*--\s*\S")
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+HELPER_MARKER = re.compile(r"^([ \t]*)# assert-helpers:.*$", re.M)
+JAVA_NAME = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
 
 
 def git(*args):
@@ -58,10 +69,63 @@ def added_lines(base, path):
     return lines
 
 
-def is_target(path):
+def read_list(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            rows = [row.strip() for row in handle]
+    except OSError as exc:
+        sys.stderr.write(f"cannot read {path}: {exc}\n")
+        raise SystemExit(2)
+    return [row for row in rows if row and not row.startswith("#")]
+
+
+def load_targets(path):
+    if not path:
+        return set()
+    return {os.path.normpath(row) for row in read_list(path)}
+
+
+def config_with_helpers(config, path):
+    """Copy the rule file with one ra-status-only exclusion per assertion helper."""
+    if not path:
+        return config
+    names = sorted(set(read_list(path)))
+    bad = [n for n in names if not JAVA_NAME.match(n)]
+    if bad:
+        sys.stderr.write(f"--assert-helpers: not a Java method name: {', '.join(bad[:5])}\n")
+        raise SystemExit(2)
+    if os.path.isdir(config):
+        sys.stderr.write("--assert-helpers needs --config to be a single rule file\n")
+        raise SystemExit(2)
+    with open(config, encoding="utf-8") as handle:
+        text = handle.read()
+    match = HELPER_MARKER.search(text)
+    if not match:
+        sys.stderr.write(f"{config}: no '# assert-helpers:' marker in ra-status-only\n")
+        raise SystemExit(2)
+    if not names:
+        return config
+    indent = match.group(1)
+    rows = []
+    for name in names:
+        for call in (f"{name}(...);", f"$Q.{name}(...);"):
+            rows.append(f"{indent}- pattern-not-inside: |")
+            rows.append(f"{indent}    $T $M(...) {{ ... {call} ... }}")
+    text = text[:match.end()] + "\n" + "\n".join(rows) + text[match.end():]
+    out_dir = tempfile.mkdtemp(prefix="ra-semgrep-")
+    atexit.register(shutil.rmtree, out_dir, True)
+    out = os.path.join(out_dir, os.path.basename(config))
+    with open(out, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    return out
+
+
+def is_target(path, targets=frozenset()):
     norm = path.replace(os.sep, "/")
     if "/restassured-semgrep/rules/" in norm:  # the rule set's own test cases
         return False
+    if os.path.normpath(path) in targets:
+        return True
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
             return bool(RA_IMPORT.search(handle.read()))
@@ -89,18 +153,23 @@ def run_semgrep(semgrep, config, files, sarif):
 
 
 def collect(args):
+    targets = load_targets(args.targets)
+    config = config_with_helpers(args.config, args.assert_helpers)
     if args.files or args.all:
         candidates = args.files or git("ls-files", "--", "*.java").splitlines()
-        files = [f for f in candidates if is_target(f)]
+        if args.all:
+            known = {os.path.normpath(c) for c in candidates}
+            candidates += sorted(t for t in targets if t not in known and os.path.exists(t))
+        files = [f for f in candidates if is_target(f, targets)]
         scope_lines = {f: None for f in files}
     else:
-        files = [f for f in changed_files(args.base) if os.path.exists(f) and is_target(f)]
+        files = [f for f in changed_files(args.base) if os.path.exists(f) and is_target(f, targets)]
         scope_lines = {f: (added_lines(args.base, f) if args.scope == "lines" else None)
                        for f in files}
     findings = []
     if not files:
         return files, findings
-    for item in run_semgrep(args.semgrep, args.config, files, args.sarif):
+    for item in run_semgrep(args.semgrep, config, files, args.sarif):
         path = os.path.relpath(item["path"]) if os.path.isabs(item["path"]) else item["path"]
         start, end = item["start"]["line"], item["end"]["line"]
         added = scope_lines.get(path)
@@ -176,6 +245,9 @@ def main():
     parser.add_argument("--sarif", help="also write SARIF to this path")
     parser.add_argument("--all", action="store_true",
                         help="check every git-tracked REST Assured file, whole files")
+    parser.add_argument("--targets", help="file with extra target paths (restassured-index-*)")
+    parser.add_argument("--assert-helpers", dest="assert_helpers",
+                        help="file with assertion helper names (restassured-index-*)")
     parser.add_argument("--semgrep", default=os.environ.get("SEMGREP_BIN", "semgrep"))
     parser.add_argument("files", nargs="*", help="check these files instead of the git diff")
     args = parser.parse_args()
