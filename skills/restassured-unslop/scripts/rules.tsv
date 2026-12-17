@@ -1,0 +1,33 @@
+# restassured-unslop gate rules. Columns are TAB separated: ID, level, regex, message.
+# block = high-precision patterns that fail the PR check. warn = annotation only.
+# Regexes run on code with comments blanked out (Python re, MULTILINE).
+# Only files that import io.restassured are checked.
+@skill	restassured-unslop
+@name	\.java$
+@content	\bio\.restassured\b
+
+# ---- block ----
+E3	block	\.statusCode\s*\(\s*(?:is\s*\(\s*)?(?:lessThan|lessThanOrEqualTo|greaterThan|greaterThanOrEqualTo|anyOf|allOf|either|oneOf|isOneOf|not)\s*\(	느슨한 상태 코드 단언입니다. 명세의 정확한 코드로 좁히세요.
+E4	block	\.then\s*\(\s*\)\s*;	then() 뒤에 단언이 없습니다.
+E4	block	\.then\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\(\s*\)\s*;	then() 뒤에 로그만 있고 단언이 없습니다.
+E7	block	catch\s*\(\s*(?:final\s+)?(?:[\w.]+\s*\|\s*)*(?:AssertionError|AssertionFailedError)\b	단언 실패를 catch해 테스트가 실패하지 못합니다.
+E7	block	catch\s*\(\s*(?:final\s+)?(?:Exception|Throwable|RuntimeException|Error)\s+\w+\s*\)\s*\{\s*\}	넓은 예외를 빈 catch로 삼킵니다.
+E7	block	@(?:RetryingTest|RepeatedIfExceptionsTest)\b	재시도로 불안정한 테스트를 가립니다. 원인을 고치세요.
+E9	block	@(?:Disabled|Ignore)\b(?!\s*\(\s*"[^"])	이유 없는 @Disabled/@Ignore입니다. 이유 문자열을 적으세요.
+E9	block	\bassume(?:True\s*\(\s*false|False\s*\(\s*true)\s*\)	assume으로 테스트가 항상 건너뛰어집니다.
+S19	block	"Bearer\s+[A-Za-z0-9\-._~+/]{20,}=*"	코드에 Bearer 토큰 리터럴이 있습니다. 환경 변수로 옮기고 토큰을 폐기하세요.
+S19	block	"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"	코드에 JWT 리터럴이 있습니다. 환경 변수로 옮기고 토큰을 폐기하세요.
+S19	block	\.oauth2\s*\(\s*"[^"]{20,}"	코드에 OAuth2 토큰 리터럴이 있습니다.
+
+# ---- warn ----
+E1	warn	\.then\s*\(\s*\)\s*\.\s*(?:assertThat\s*\(\s*\)\s*\.\s*)?statusCode\s*\(\s*\d{3}\s*\)\s*;	상태 코드만 확인합니다. 본문 핵심 필드와 Content-Type도 단언하세요.
+E2	warn	\bnotNullValue\s*\(\s*\)|\bgreaterThan\s*\(\s*0\s*\)|\bnot\s*\(\s*empty\s*\(\s*\)\s*\)	존재만 확인합니다. 보낸 값·준비한 개수와 같은지 단언하세요.
+E5	warn	\.asString\s*\(\s*\)\s*\.\s*contains\s*\(|\bcontainsString\s*\(	문자열 contains 단언입니다. JSONPath로 필드 값을 단언하세요.
+W10	warn	@Order\s*\(|\bstatic\s+(?!final)[\w<>]+\s+\w*[Ii]d\s*[;=]	테스트 간 순서·공유 id 의존이 의심됩니다.
+W12	warn	\.body\s*\(\s*(?:is\s*\(\s*)?equalTo\s*\(\s*"\s*[\[{]	응답 JSON 전체를 문자열로 비교합니다.
+W13	warn	\bThread\.sleep\s*\(	고정 대기입니다. Awaitility 조건 대기를 쓰세요.
+W14	warn	\.time\s*\(\s*lessThan	기능 테스트의 응답 시간 단언은 CI에서 흔들립니다.
+S19	warn	(?i)\b(?:password|passwd|api_?key|secret|client_?secret)\b[^;\n]*"[^"\s]{4,}"	비밀값 리터럴이 의심됩니다. 테스트 전용 값인지 확인하세요.
+S20	warn	\.log\s*\(\s*\)\s*\.\s*all\s*\(\s*\)	log().all()은 토큰·개인정보를 CI 로그에 남깁니다. ifValidationFails()를 쓰세요.
+S21	warn	"https?://[^"\s]+	하드코딩된 URL입니다. 공통 RequestSpecification이나 설정으로 모으세요.
+S22	warn	\.relaxedHTTPSValidation\s*\(	HTTPS 검증을 끕니다. 로컬 자체 서명 인증서 전용인지 확인하세요.

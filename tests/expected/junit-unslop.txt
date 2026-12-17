@@ -1,0 +1,10 @@
+exit 1
+block E2 src/test/java/demo/OrderServiceTest.java:9
+block E2 src/test/java/demo/OrderServiceTest.java:10
+block E5 src/test/java/demo/OrderServiceTest.java:16
+block E6 src/test/java/demo/OrderServiceTest.java:21
+block E6 src/test/java/demo/OrderServiceTest.java:30
+block E8 src/test/java/demo/OrderServiceTest.java:32
+warn W10 src/test/java/demo/OrderServiceTest.java:43
+warn W13 src/test/java/demo/OrderServiceTest.java:44
+warn I23 src/test/java/demo/OrderServiceTest.java:45

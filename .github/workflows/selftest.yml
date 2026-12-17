@@ -1,0 +1,20 @@
+# Runs the gate self-test whenever the skills or tests change in this repository.
+name: selftest
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gate self-test
+        run: bash tests/selftest.sh
+      - name: Scripts parse
+        run: |
+          for f in skills/*/scripts/*.sh tests/*.sh; do bash -n "$f"; done
+          python3 -m py_compile skills/*/scripts/*.py

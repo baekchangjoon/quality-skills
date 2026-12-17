@@ -1,0 +1,13 @@
+exit 1
+block E3 src/test/java/api/UserApiIT.java:21
+block E4 src/test/java/api/UserApiIT.java:25
+block E4 src/test/java/api/UserApiIT.java:29
+block E7 src/test/java/api/UserApiIT.java:35
+block S19 src/test/java/api/UserApiIT.java:40
+warn W10 src/test/java/api/UserApiIT.java:8
+warn W10 src/test/java/api/UserApiIT.java:9
+warn E2 src/test/java/api/UserApiIT.java:14
+warn S20 src/test/java/api/UserApiIT.java:29
+warn E1 src/test/java/api/UserApiIT.java:34
+warn S21 src/test/java/api/UserApiIT.java:41
+warn W13 src/test/java/api/UserApiIT.java:44

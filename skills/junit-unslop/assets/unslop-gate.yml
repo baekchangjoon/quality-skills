@@ -1,0 +1,47 @@
+# unslop gate: deterministic checks on the test code a pull request adds.
+# Copy to .github/workflows/unslop-gate.yml in a Java (Maven or Gradle) repository
+# that has junit-unslop and/or restassured-unslop under .claude/skills/.
+#
+# - Looks only at lines the PR adds in changed test files.
+# - "block" rules and PMD UnitTestShouldIncludeAssert fail the check (::error).
+# - "warn" rules leave ::warning annotations and never fail the check.
+# - No LLM runs here. An LLM review (the skills' review mode) can post advice,
+#   but only this job decides pass or fail.
+name: unslop-gate
+
+on:
+  pull_request:
+    paths:
+      - '**/*.java'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unslop-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  unslop-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SKILLS_DIR: .claude/skills
+      RUN_PMD: 'true'          # 'false' skips PMD and the test-compile it needs
+      PMD_VERSION: '7.30.0'
+      BASE_REF: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # the base branch must exist for git diff
+
+      - uses: actions/setup-java@v4
+        if: env.RUN_PMD == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'   # match your project's JDK if it does not build on 21
+
+      - name: unslop gate
+        run: |
+          gate_script="$(ls "$SKILLS_DIR"/*-unslop/scripts/ci-gate.sh | head -n 1)"
+          bash "$gate_script" "origin/$BASE_REF"

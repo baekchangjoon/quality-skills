@@ -1,0 +1,29 @@
+# junit-unslop gate rules. Columns are TAB separated: ID, level, regex, message.
+# block = high-precision patterns that fail the PR check. warn = annotation only.
+# Regexes run on code with comments blanked out (Python re, MULTILINE).
+# Keep the block set small: a false block costs more trust than a missed warning.
+@skill	junit-unslop
+@name	(Test|Tests|IT)\.java$
+# REST Assured tests are checked by restassured-unslop's rules instead.
+@skip-content	\bio\.restassured\b
+
+# ---- block ----
+E2	block	\bassert(?:True|That)\s*\(\s*true\s*\)|\bassertFalse\s*\(\s*false\s*\)	항상 참인 단언입니다. 실제 결과를 단언하세요.
+E2	block	\bassert(?:Equals|Same)\s*\(\s*([\w.]+)\s*,\s*\1\s*\)	같은 값을 자기 자신과 비교하는 단언입니다.
+E2	block	\bassertNotNull\s*\(\s*new\s	방금 new 한 객체는 항상 null이 아닙니다.
+E5	block	catch\s*\(\s*(?:final\s+)?(?:Exception|Throwable|RuntimeException|Error)\s+\w+\s*\)\s*\{\s*\}	넓은 예외를 빈 catch로 삼킵니다. assertThrows/assertThatThrownBy로 바꾸세요.
+E5	block	catch\s*\(\s*(?:final\s+)?(?:[\w.]+\s*\|\s*)*(?:AssertionError|AssertionFailedError)\b	단언 실패를 catch해 테스트가 실패하지 못합니다.
+E6	block	\bassertThrows\s*\(\s*(?:Exception|Throwable|RuntimeException)\.class	너무 넓은 assertThrows입니다. 구체적인 예외 타입으로 좁히세요.
+E6	block	@Test\s*\(\s*expected\s*=\s*(?:Exception|Throwable|RuntimeException)\.class	너무 넓은 expected 예외입니다 (JUnit 4).
+E8	block	@(?:Disabled|Ignore)\b(?!\s*\(\s*"[^"])	이유 없는 @Disabled/@Ignore입니다. 이유 문자열을 적으세요.
+E8	block	\bassume(?:True\s*\(\s*false|False\s*\(\s*true)\s*\)	assume으로 테스트가 항상 건너뛰어집니다.
+
+# ---- warn ----
+E5	warn	catch\s*\([^)]*\)\s*\{\s*\}	빈 catch입니다. 기대한 예외라면 assertThrows로 의도를 드러내세요.
+E6	warn	\.isInstanceOf\s*\(\s*(?:Exception|Throwable|RuntimeException)\.class	넓은 예외 타입 단언입니다.
+W10	warn	\bverify\s*\([^;]*\bany\w*\(\)[^;]*\bany\w*\(\)	verify에 any()가 여러 개입니다. 실제 인자나 ArgumentCaptor로 좁히세요.
+W12	warn	Strictness\.LENIENT|\blenient\s*\(\s*\)	lenient 스텁은 쓰지 않는 스텁을 가립니다.
+W13	warn	\bThread\.sleep\s*\(|\b(?:LocalDate|LocalDateTime|Instant|ZonedDateTime|OffsetDateTime)\.now\s*\(\s*\)|\bnew\s+Random\s*\(\s*\)	시간·난수 의존입니다. Clock 주입, 고정 시드, Awaitility를 검토하세요.
+W14	warn	@SpringBootTest\b	전체 컨텍스트 로딩입니다. 슬라이스 테스트로 충분한지 확인하세요.
+W16	warn	\.setAccessible\s*\(\s*true\s*\)|\bgetDeclared(?:Method|Field)\s*\(	private 멤버를 리플렉션으로 테스트합니다.
+I23	warn	\bSystem\.(?:out|err)\.print	콘솔 출력입니다. 단언으로 바꾸거나 지우세요.

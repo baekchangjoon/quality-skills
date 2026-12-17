@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<ruleset name="restassured-unslop"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+  <description>restassured-unslop E4: a test that calls the API but asserts nothing. Tested with PMD 7.30.0.
+    Without extraAssertMethodNames PMD flags every REST Assured test, because
+    .then().statusCode(..) is not named assert*. Only response-only method names are added here:
+    body, header, contentType and spec also exist on the request side (given().body(..)), so adding
+    them would let a test with no assertion pass. Known false positive: a test whose only check is
+    .then().spec(responseSpec) or .then().body(..) with no statusCode; add your helper's name or
+    use .then().assertThat() (assert* names already count).</description>
+  <rule ref="category/java/bestpractices.xml/UnitTestShouldIncludeAssert">
+    <properties>
+      <property name="extraAssertMethodNames" value="statusCode,statusLine"/>
+    </properties>
+  </rule>
+</ruleset>

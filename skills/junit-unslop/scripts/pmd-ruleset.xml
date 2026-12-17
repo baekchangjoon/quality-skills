@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<ruleset name="junit-unslop"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+  <description>junit-unslop E1: a test with no assertion. Tested with PMD 7.30.0.
+    assert*, fail*, Mockito verify and assertion helpers in the same class already count.
+    Add your team's own assertion helpers to extraAssertMethodNames (comma separated).</description>
+  <rule ref="category/java/bestpractices.xml/UnitTestShouldIncludeAssert">
+    <properties>
+      <property name="extraAssertMethodNames" value="then"/>
+    </properties>
+  </rule>
+</ruleset>
