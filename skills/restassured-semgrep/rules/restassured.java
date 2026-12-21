@@ -51,6 +51,24 @@ class LooseStatusTest {
     }
 
     @Test
+    void looseQualifiedIsUnqualifiedInner() {
+        // ruleid: ra-loose-status-code
+        given().when().get("/users/1").then().statusCode(Matchers.is(lessThan(500)));
+    }
+
+    @Test
+    void looseGenericTypeArg() {
+        // ruleid: ra-loose-status-code
+        given().when().get("/users/1").then().statusCode(Matchers.<Integer>lessThan(500));
+    }
+
+    @Test
+    void looseIsIn() {
+        // ruleid: ra-loose-status-code
+        given().when().get("/users/1").then().statusCode(isIn(java.util.List.of(200, 201)));
+    }
+
+    @Test
     void exact() {
         // ok: ra-loose-status-code
         given().when().get("/users/1").then().statusCode(is(200)).body("id", equalTo(1));
@@ -146,6 +164,55 @@ class NoAssertionTest {
     }
 
     @Test
+    void passedToPrintln() {
+        // ruleid: ra-then-without-assertion
+        System.out.println(given().when().get("/users").then());
+    }
+
+    @Test
+    void passedToListAdd(java.util.List<ValidatableResponse> list) {
+        // ruleid: ra-then-without-assertion
+        list.add(given().when().get("/users").then());
+    }
+
+    @Test
+    void passedToIdentityHelperOnly() {
+        // ruleid: ra-then-without-assertion
+        window(given().when().get("/users").then());
+    }
+
+    @Test
+    void passedToDiscardedConstructor() {
+        // ruleid: ra-then-without-assertion
+        new ResponseWrapper(given().when().get("/users").then());
+    }
+
+    @Test
+    void assignedViaTernary(boolean cond) {
+        // ok: ra-then-without-assertion
+        ValidatableResponse vr = cond ? given().when().get("/users").then() : null;
+        vr.statusCode(200).body("id", equalTo(1));
+    }
+
+    @Test
+    void assignedAfterLog() {
+        // ok: ra-then-without-assertion
+        ValidatableResponse vr = given().when().get("/users").then().log().ifValidationFails(LogDetail.ALL);
+        vr.statusCode(200).body("id", equalTo(1));
+    }
+
+    ValidatableResponse returnedAfterAssertThatLog() {
+        // ok: ra-then-without-assertion
+        return given().when().get("/users").then().assertThat().log().ifValidationFails();
+    }
+
+    @Test
+    void printlnAfterAssertion() {
+        // ok: ra-then-without-assertion
+        System.out.println(given().when().get("/users").then().statusCode(200).body("id", equalTo(1)));
+    }
+
+    @Test
     void ok404() {
         given().when().get("/nope").then().statusCode(404).body("code", equalTo("NOT_FOUND"));
     }
@@ -170,6 +237,15 @@ class SwallowTest {
         try {
             given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
         } catch (java.lang.AssertionError e) {
+        }
+    }
+
+    @Test
+    void swallowJunit4Failed() {
+        // ruleid: ra-swallowed-assertion-error
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (junit.framework.AssertionFailedError e) {
         }
     }
 
@@ -271,6 +347,30 @@ class StatusOnlyTest {
     }
 
     @Test
+    void notModifiedConstant() {
+        // ok: ra-status-only
+        given().when().get("/ping").then().statusCode(HttpStatus.SC_NOT_MODIFIED);
+    }
+
+    @Test
+    void noContentSpringValue() {
+        // ok: ra-status-only
+        given().when().get("/ping").then().statusCode(HttpStatus.NO_CONTENT.value());
+    }
+
+    @Test
+    void noContentEqualTo() {
+        // ok: ra-status-only
+        given().when().get("/ping").then().statusCode(Matchers.equalTo(204));
+    }
+
+    @Test
+    void statusCode2040NotNoContent() {
+        // ruleid: ra-status-only
+        given().when().get("/ping").then().statusCode(is(2040));
+    }
+
+    @Test
     void statusOnlyAfterLogWithArg() {
         // ruleid: ra-status-only
         given().when().get("/users/1").then().log().ifValidationFails(LogDetail.ALL).statusCode(200);
@@ -325,6 +425,24 @@ class WeakBodyTest {
     }
 
     @Test
+    void notNullValue() {
+        // ruleid: ra-existence-only-body
+        given().when().get("/users").then().statusCode(200).body("id", not(nullValue()));
+    }
+
+    @Test
+    void isNotNullValue() {
+        // ruleid: ra-existence-only-body
+        given().when().get("/users").then().statusCode(200).body("id", is(not(nullValue())));
+    }
+
+    @Test
+    void isNotEmptyQualified() {
+        // ruleid: ra-existence-only-body
+        given().when().get("/users").then().statusCode(200).body("items", Matchers.is(Matchers.not(Matchers.empty())));
+    }
+
+    @Test
     void contains() {
         // ruleid: ra-body-contains-string
         given().when().get("/users").then().statusCode(200).body(containsString("kim"));
@@ -334,6 +452,12 @@ class WeakBodyTest {
     void containsQualified() {
         // ruleid: ra-body-contains-string
         given().when().get("/users").then().statusCode(200).body(org.hamcrest.Matchers.containsString("kim"));
+    }
+
+    @Test
+    void containsIsQualified() {
+        // ruleid: ra-body-contains-string
+        given().when().get("/users").then().statusCode(200).body(Matchers.is(Matchers.containsString("kim")));
     }
 
     @Test
@@ -397,6 +521,23 @@ class QualifiedMatcherErrorTest {
     }
 }
 
+// ok: ra-no-error-case-in-class
+class AnyOfAndExtra4xxErrorTest {
+    @Test
+    void notAcceptable() {
+        given().when().get("/users/999").then().statusCode(HttpStatus.NOT_ACCEPTABLE).body("code", equalTo("NA"));
+    }
+}
+
+// ok: ra-no-error-case-in-class
+class AnyOf4xxErrorTest {
+    @Test
+    void anyOf4xx() {
+        // ruleid: ra-loose-status-code
+        given().when().get("/users/999").then().statusCode(anyOf(is(400), is(404))).body("code", equalTo("ERR"));
+    }
+}
+
 class EnvironmentTest {
     @Test
     void hardcodedHost() throws Exception {
@@ -432,6 +573,18 @@ class EnvironmentTest {
     void timeQualified() {
         // ruleid: ra-response-time-assertion
         given().when().get("/users").then().statusCode(200).body("size()", equalTo(2)).time(org.hamcrest.Matchers.lessThan(500L));
+    }
+
+    @Test
+    void timeLessThanOrEqual() {
+        // ruleid: ra-response-time-assertion
+        given().when().get("/users").then().statusCode(200).body("size()", equalTo(2)).time(lessThanOrEqualTo(500L));
+    }
+
+    @Test
+    void timeIsQualified() {
+        // ruleid: ra-response-time-assertion
+        given().when().get("/users").then().statusCode(200).body("size()", equalTo(2)).time(Matchers.is(Matchers.lessThan(500L)));
     }
 
     @Test
