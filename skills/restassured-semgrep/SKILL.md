@@ -44,7 +44,7 @@ python3 scripts/semgrep_gate.py --format json --all > semgrep-findings.json
   python3 scripts/semgrep_gate.py --base origin/main \
     --targets ra-index/targets.txt --assert-helpers ra-index/helpers.txt
   ```
-- `--exclude-rule ID`: 제외할 규칙 이름(반복 지정하거나 쉼표로 구분, 예: `--exclude-rule ra-no-error-case-in-class,ra-status-only`). 원본 `rules/restassured.yml` 을 수정하지 않고 결과·종료 코드·SARIF에서 모두 제외한다. 규칙 파일에 없는 이름(오타 포함)을 넘기면 종료 코드 2로 실패한다. `ra-status-only` 를 `--assert-helpers` 와 함께 제외하거나 `ra-nosemgrep-without-reason` 을 제외할 때도 그대로 동작한다.
+- `--exclude-rule ID`: 제외할 규칙 이름(반복 지정하거나 쉼표로 구분, 예: `--exclude-rule ra-no-error-case-in-class,ra-status-only`). 점으로 구분된 전체 Semgrep `check_id` 를 넘겨도 마지막 토큰(짧은 규칙 이름)만 비교한다. 원본 `rules/restassured.yml` 을 수정하지 않고 결과·종료 코드·SARIF에서 모두 제외한다. 로컬 `--config` 규칙 파일에 없는 이름(오타 포함)을 넘기면 종료 코드 2로 실패하며, 레지스트리 설정(`p/...`)처럼 로컬 경로가 아닌 `--config` 에서는 미검증 경고를 stderr에 남기고 넘어간다. `ra-status-only` 를 `--assert-helpers` 와 함께 제외하거나 `ra-nosemgrep-without-reason` 을 제외할 때도 그대로 동작한다.
 - `--error-level LEVEL`: 표시 수준 필터다. `warn`(기본값)은 차단(`block`/error)과 경고를 모두 보여 주고, `error` 는 차단 규칙만 보여 준다(종료 코드는 항상 차단 규칙 발견 여부로 결정되며 바뀌지 않는다). SARIF에도 `--exclude-rule` 과 `--error-level`(모두 `metadata.gate` 기준)이 동일하게 적용되지만, SARIF는 `--scope lines` 줄 범위로 자르지 않고 검사 대상 파일 전체 결과를 남긴다.
 - 종료 코드: 0 통과, 1 차단(block) 규칙 발견, 2 도구 오류(Semgrep 없음·규칙 오류·알 수 없는 `--exclude-rule`·SARIF 처리 실패). 2는 "문제 없음"이 아니다.
 - 출력 한 줄 = `수준 규칙 파일:줄 메시지`. 줄 번호는 Semgrep 관례대로 **식이 시작하는 줄**이다. 여러 줄 체인이면 `given()` 줄을 가리킨다.
