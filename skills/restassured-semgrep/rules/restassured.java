@@ -3,7 +3,11 @@
 package rules;
 
 import io.restassured.RestAssured;
+import io.restassured.filter.log.LogDetail;
 import io.restassured.response.Response;
+import io.restassured.response.ValidatableResponse;
+import org.apache.http.HttpStatus;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import java.util.concurrent.TimeUnit;
 import static io.restassured.RestAssured.given;
@@ -32,6 +36,18 @@ class LooseStatusTest {
     void anyOfStatus() {
         // ruleid: ra-loose-status-code, ra-write-without-follow-up
         given().when().delete("/users/1").then().statusCode(anyOf(is(200), is(204)));
+    }
+
+    @Test
+    void looseQualified() {
+        // ruleid: ra-loose-status-code
+        given().when().get("/users/1").then().statusCode(org.hamcrest.Matchers.lessThan(500));
+    }
+
+    @Test
+    void looseQualifiedIs() {
+        // ruleid: ra-loose-status-code
+        given().when().get("/users/1").then().statusCode(Matchers.is(Matchers.lessThan(500)));
     }
 
     @Test
@@ -67,15 +83,75 @@ class NoAssertionTest {
     }
 
     @Test
+    void logWithArgOnly() {
+        // ruleid: ra-then-without-assertion
+        given().when().get("/users").then().log().ifValidationFails(LogDetail.ALL);
+    }
+
+    @Test
+    void assertThatThenLogOnly() {
+        // ruleid: ra-then-without-assertion, ra-log-all
+        given().when().get("/users").then().assertThat().log().all();
+    }
+
+    @Test
     void withAssertion() {
         // ok: ra-then-without-assertion
         given().when().get("/users").then().log().ifValidationFails().statusCode(200).body("size()", equalTo(2));
     }
 
     @Test
+    void passedToWrapper() {
+        // ok: ra-then-without-assertion
+        expectReceived(window(given().when().get("/users").then()))
+            .body("size()", org.hamcrest.Matchers.equalTo(0));
+    }
+
+    @Test
+    void passedToObjectMethodWrapper() {
+        // ok: ra-then-without-assertion
+        this.expectReceived(given().when().get("/users").then()).body("size()", equalTo(0));
+    }
+
+    @Test
+    void passedToConstructor() {
+        // ok: ra-then-without-assertion
+        new ResponseWrapper(given().when().get("/users").then()).verify();
+    }
+
+    @Test
+    void passedToAssertHelper() {
+        // ok: ra-then-without-assertion
+        expectReceived(given().when().get("/users").then());
+    }
+
+    @Test
+    void assignedAfterAssertThat() {
+        // ok: ra-then-without-assertion
+        ValidatableResponse vr = given().when().get("/users").then().assertThat();
+        vr.body("size()", equalTo(0));
+    }
+
+    @Test
+    void passedToWrapperAfterLog() {
+        // ok: ra-then-without-assertion
+        expectReceived(given().when().get("/users").then().log().ifValidationFails())
+            .body("size()", equalTo(0));
+    }
+
+    @Test
+    void thenOnlyInLambda() {
+        // ruleid: ra-then-without-assertion
+        Runnable r = () -> given().when().get("/users").then();
+    }
+
+    @Test
     void ok404() {
         given().when().get("/nope").then().statusCode(404).body("code", equalTo("NOT_FOUND"));
     }
+
+    ValidatableResponse window(ValidatableResponse r) { return r; }
+    ValidatableResponse expectReceived(ValidatableResponse r) { return r.statusCode(200); }
 }
 
 class SwallowTest {
@@ -85,6 +161,15 @@ class SwallowTest {
         try {
             given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
         } catch (AssertionError e) {
+        }
+    }
+
+    @Test
+    void swallowQualified() {
+        // ruleid: ra-swallowed-assertion-error
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (java.lang.AssertionError e) {
         }
     }
 
@@ -180,6 +265,18 @@ class StatusOnlyTest {
     }
 
     @Test
+    void noContentQualified() {
+        // ok: ra-status-only
+        given().when().get("/ping").then().statusCode(org.hamcrest.Matchers.is(204));
+    }
+
+    @Test
+    void statusOnlyAfterLogWithArg() {
+        // ruleid: ra-status-only
+        given().when().get("/users/1").then().log().ifValidationFails(LogDetail.ALL).statusCode(200);
+    }
+
+    @Test
     void extractedAndChecked() {
         Response response = given().when().get("/users/1");
         // ok: ra-status-only
@@ -216,9 +313,27 @@ class WeakBodyTest {
     }
 
     @Test
+    void existenceQualified() {
+        // ruleid: ra-existence-only-body
+        given().when().get("/users").then().statusCode(200).body("id", org.hamcrest.Matchers.notNullValue());
+    }
+
+    @Test
+    void notEmptyQualified() {
+        // ruleid: ra-existence-only-body
+        given().when().get("/users").then().statusCode(200).body("items", Matchers.not(Matchers.empty()));
+    }
+
+    @Test
     void contains() {
         // ruleid: ra-body-contains-string
         given().when().get("/users").then().statusCode(200).body(containsString("kim"));
+    }
+
+    @Test
+    void containsQualified() {
+        // ruleid: ra-body-contains-string
+        given().when().get("/users").then().statusCode(200).body(org.hamcrest.Matchers.containsString("kim"));
     }
 
     @Test
@@ -253,6 +368,33 @@ class SideEffectTest {
         given().when().delete("/users/7").then().statusCode(204);
         given().when().get("/users/7").then().statusCode(404).body("code", equalTo("USER_NOT_FOUND"));
     }
+
+    ValidatableResponse createUserHelper() {
+        // ok: ra-write-without-follow-up
+        return given().when().post("/users").then().statusCode(201);
+    }
+
+    @Test
+    void deleteWithLogOnly() {
+        // ruleid: ra-write-without-follow-up
+        given().when().delete("/users/7").then().log().ifValidationFails().statusCode(204);
+    }
+}
+
+// ok: ra-no-error-case-in-class
+class HttpStatusConstantErrorTest {
+    @Test
+    void okAndNotFoundConstant() {
+        given().when().get("/users/999").then().statusCode(HttpStatus.SC_NOT_FOUND).body("code", equalTo("NF"));
+    }
+}
+
+// ok: ra-no-error-case-in-class
+class QualifiedMatcherErrorTest {
+    @Test
+    void notFoundQualified() {
+        given().when().get("/users/999").then().statusCode(org.hamcrest.Matchers.is(404)).body("code", equalTo("NF"));
+    }
 }
 
 class EnvironmentTest {
@@ -284,6 +426,12 @@ class EnvironmentTest {
     void time() {
         // ruleid: ra-response-time-assertion
         given().when().get("/users").then().statusCode(200).body("size()", equalTo(2)).time(lessThan(500L));
+    }
+
+    @Test
+    void timeQualified() {
+        // ruleid: ra-response-time-assertion
+        given().when().get("/users").then().statusCode(200).body("size()", equalTo(2)).time(org.hamcrest.Matchers.lessThan(500L));
     }
 
     @Test
