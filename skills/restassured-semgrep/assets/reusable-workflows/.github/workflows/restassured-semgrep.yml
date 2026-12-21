@@ -1,0 +1,76 @@
+name: REST Assured Semgrep (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label
+        type: string
+        default: ubuntu-latest
+      scope:
+        description: lines or files
+        type: string
+        default: lines
+      error-level:
+        description: warn or error
+        type: string
+        default: warn
+      exclude-rules:
+        description: Comma-separated rule ids to skip
+        type: string
+        default: ''
+      all:
+        description: Scan all tracked REST Assured files
+        type: boolean
+        default: false
+      semgrep-version:
+        description: Semgrep version
+        type: string
+        default: '1.189.0'
+      pip-index-url:
+        description: Internal PyPI mirror URL (optional)
+        type: string
+        default: ''
+      upload-sarif:
+        description: 'Upload SARIF to GitHub Code Scanning (also enable security-events: write below and in caller)'
+        type: boolean
+        default: false
+
+jobs:
+  semgrep:
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # security-events: write   # upload-sarif: true 를 쓸 때만 주석 해제 (호출 레포도 동일 권한 필요)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # git diff origin/<base>...HEAD 계산에 필수
+
+      - name: REST Assured Semgrep
+        # 반드시 <org>/<reusable-workflows> 전체 경로로 지정 (./ 상대 경로 불가)
+        uses: <MY_ORG>/<REUSABLE_WORKFLOWS_REPO>/actions/restassured-semgrep@v1
+        with:
+          scope: ${{ inputs.scope }}
+          error-level: ${{ inputs.error-level }}
+          exclude-rules: ${{ inputs.exclude-rules }}
+          all: ${{ inputs.all }}
+          semgrep-version: ${{ inputs.semgrep-version }}
+          pip-index-url: ${{ inputs.pip-index-url }}
+          sarif-file: semgrep.sarif
+
+      - name: Keep SARIF artifact
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: restassured-semgrep-sarif
+          path: semgrep.sarif
+          retention-days: 14
+
+      - name: Upload SARIF to code scanning
+        if: always() && inputs.upload-sarif && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: semgrep.sarif
+          category: restassured-semgrep

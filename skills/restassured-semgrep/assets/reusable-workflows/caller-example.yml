@@ -1,0 +1,17 @@
+# 서비스/테스트 레포의 .github/workflows/api-test-semgrep.yml 로 복사해 사용합니다.
+name: REST Assured Semgrep
+
+on:
+  pull_request:
+    paths:
+      - '**/*.java'
+
+permissions:
+  contents: read
+
+jobs:
+  semgrep:
+    uses: <MY_ORG>/<REUSABLE_WORKFLOWS_REPO>/.github/workflows/restassured-semgrep.yml@v1
+    with:
+      error-level: error
+      exclude-rules: ra-no-error-case-in-class
