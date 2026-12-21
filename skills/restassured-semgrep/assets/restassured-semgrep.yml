@@ -34,6 +34,8 @@ jobs:
       SKILL_DIR: .claude/skills/restassured-semgrep
       SEMGREP_VERSION: '1.189.0'
       SCOPE: lines             # lines | files
+      ERROR_LEVEL: warn        # warn (error + warn) | error (block/error only)
+      EXCLUDE_RULES: ''        # comma-separated rule ids to skip, e.g. ra-no-error-case-in-class
       UPLOAD_SARIF: 'false'    # 'true' to send results to GitHub code scanning
       BASE_REF: ${{ github.base_ref }}
     steps:
@@ -52,6 +54,7 @@ jobs:
         run: |
           python "$SKILL_DIR/scripts/semgrep_gate.py" \
             --base "origin/$BASE_REF" --scope "$SCOPE" \
+            --error-level "$ERROR_LEVEL" --exclude-rule "$EXCLUDE_RULES" \
             --format github --sarif semgrep.sarif
 
       - name: Keep SARIF
