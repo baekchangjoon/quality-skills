@@ -30,6 +30,8 @@ jobs:
       GATE_DIR: .claude/skills/restassured-semgrep
       SEMGREP_VERSION: '1.189.0'
       SCOPE: lines             # lines | files
+      ERROR_LEVEL: warn        # warn (error + warn) | error (block/error only)
+      EXCLUDE_RULES: ''        # comma-separated rule ids to skip, e.g. ra-no-error-case-in-class
       BASE_REF: ${{ github.base_ref }}
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +59,7 @@ jobs:
         run: |
           python "$GATE_DIR/scripts/semgrep_gate.py" \
             --base "origin/$BASE_REF" --scope "$SCOPE" \
+            --error-level "$ERROR_LEVEL" --exclude-rule "$EXCLUDE_RULES" \
             --targets "$RUNNER_TEMP/ra-index/targets.txt" \
             --assert-helpers "$RUNNER_TEMP/ra-index/helpers.txt" \
             --format github --sarif semgrep.sarif

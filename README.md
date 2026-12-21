@@ -62,7 +62,10 @@ Limits: Semgrep sees the shape of the code, not the spec, and Semgrep OSS does n
 ```bash
 pip install semgrep
 python3 skills/restassured-semgrep/scripts/semgrep_gate.py --base origin/main   # or --all
+python3 skills/restassured-semgrep/scripts/semgrep_gate.py --error-level error --exclude-rule ra-no-error-case-in-class --all
 ```
+
+Use `--exclude-rule ID` (repeatable or comma-separated, or `EXCLUDE_RULES` in the workflow) to skip specific rules without editing `rules/restassured.yml`, and `--error-level error` (or `ERROR_LEVEL: error`) to report blocking errors only instead of errors and warnings (`warn`, default).
 
 ### Wider targets and helper-aware status checks (restassured-index-*)
 

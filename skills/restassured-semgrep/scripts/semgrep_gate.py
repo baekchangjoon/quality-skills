@@ -15,12 +15,16 @@ Usage:
   python3 semgrep_gate.py --scope files -- src/test/java/api/UserApiIT.java
   python3 semgrep_gate.py --all            # every tracked REST Assured file, whole files
   python3 semgrep_gate.py --targets ra-index/targets.txt --assert-helpers ra-index/helpers.txt
+  python3 semgrep_gate.py --exclude-rule ra-no-error-case-in-class --error-level error
 
 --targets FILE: extra target files, one path per line relative to the repo root (written by
   restassured-index-source or restassured-index-jdeps). They are added to the files that import
   io.restassured; in PR mode only the changed ones are checked, as before.
 --assert-helpers FILE: names of methods that check a response they are given. ra-status-only
   is not reported in a method that calls one of them. Other rules are unchanged.
+--exclude-rule ID: skip one or more rule ids (repeatable or comma-separated; short id or full
+  Semgrep check_id). Excluded rules are omitted from findings, exit status, and SARIF output.
+--error-level LEVEL: warn (default, report error/block and warn) or error (report error/block only).
 
 Semgrep's default ignore list skips folders named test/ or tests/ (so src/test/java) when
 you scan a folder. This script always passes files explicitly, which Semgrep does scan.
@@ -43,6 +47,7 @@ NOSEMGREP_OK = re.compile(r"nosemgrep\s*:\s*[\w.-]+(?:\s*,\s*[\w.-]+)*\s*--\s*\S
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 HELPER_MARKER = re.compile(r"^([ \t]*)# assert-helpers:.*$", re.M)
 JAVA_NAME = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
+RULE_ID = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
 def git(*args):
@@ -83,6 +88,53 @@ def load_targets(path):
     if not path:
         return set()
     return {os.path.normpath(row) for row in read_list(path)}
+
+
+def parse_excluded_rules(raw_values):
+    excluded = set()
+    bad = []
+    for raw in raw_values or ():
+        for part in raw.split(","):
+            token = part.strip()
+            if not token:
+                continue
+            if not RULE_ID.match(token):
+                bad.append(token)
+            else:
+                excluded.add(token.rsplit(".", 1)[-1])
+    if bad:
+        sys.stderr.write(f"--exclude-rule: not a valid rule id: {', '.join(bad[:5])}\n")
+        raise SystemExit(2)
+    return excluded
+
+
+def filter_sarif(sarif_path, excluded_rules, error_level, block_rules):
+    if not sarif_path or not os.path.exists(sarif_path):
+        return
+    if not excluded_rules and error_level != "error":
+        return
+    with open(sarif_path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    for run in data.get("runs", []):
+        driver_rules = run.get("tool", {}).get("driver", {}).get("rules", [])
+        driver_levels = {
+            r.get("id", ""): r.get("defaultConfiguration", {}).get("level")
+            for r in driver_rules
+        }
+        kept = []
+        for res in run.get("results", []):
+            rule_id = res.get("ruleId", "")
+            short_id = rule_id.rsplit(".", 1)[-1]
+            if short_id in excluded_rules:
+                continue
+            if error_level == "error":
+                level = res.get("level") or driver_levels.get(rule_id)
+                if short_id not in block_rules and level != "error":
+                    continue
+            kept.append(res)
+        run["results"] = kept
+    with open(sarif_path, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, ensure_ascii=False)
 
 
 def config_with_helpers(config, path):
@@ -153,6 +205,7 @@ def run_semgrep(semgrep, config, files, sarif):
 
 
 def collect(args):
+    excluded = parse_excluded_rules(args.exclude_rule)
     targets = load_targets(args.targets)
     config = config_with_helpers(args.config, args.assert_helpers)
     if args.files or args.all:
@@ -169,36 +222,47 @@ def collect(args):
     findings = []
     if not files:
         return files, findings
+    block_rules = set()
     for item in run_semgrep(args.semgrep, config, files, args.sarif):
+        meta = item.get("extra", {}).get("metadata", {})
+        rule = item["check_id"].rsplit(".", 1)[-1]
+        is_block = meta.get("gate") == "block"
+        if is_block:
+            block_rules.add(rule)
+        if rule in excluded:
+            continue
+        if args.error_level == "error" and not is_block:
+            continue
         path = os.path.relpath(item["path"]) if os.path.isabs(item["path"]) else item["path"]
         start, end = item["start"]["line"], item["end"]["line"]
         added = scope_lines.get(path)
         if added is not None and not added.intersection(range(start, end + 1)):
             continue
-        meta = item.get("extra", {}).get("metadata", {})
-        rule = item["check_id"].rsplit(".", 1)[-1]
         findings.append({
             "rule": rule,
-            "level": "block" if meta.get("gate") == "block" else "warn",
+            "level": "block" if is_block else "warn",
             "smell": meta.get("smell", ""),
             "file": path,
             "line": start,
             "end_line": end,
             "message": " ".join(item.get("extra", {}).get("message", "").split()),
         })
+    if args.sarif:
+        filter_sarif(args.sarif, excluded, args.error_level, block_rules)
     # A suppression must say which rule and why.
-    for path in files:
-        added = scope_lines.get(path)
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            for number, text in enumerate(handle, start=1):
-                if added is not None and number not in added:
-                    continue
-                if NOSEMGREP.search(text) and not NOSEMGREP_OK.search(text):
-                    findings.append({
-                        "rule": "ra-nosemgrep-without-reason", "level": "block", "smell": "",
-                        "file": path, "line": number, "end_line": number,
-                        "message": "nosemgrep에는 규칙 id와 이유를 적으세요: // nosemgrep: ra-xxx -- 이유",
-                    })
+    if "ra-nosemgrep-without-reason" not in excluded:
+        for path in files:
+            added = scope_lines.get(path)
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                for number, text in enumerate(handle, start=1):
+                    if added is not None and number not in added:
+                        continue
+                    if NOSEMGREP.search(text) and not NOSEMGREP_OK.search(text):
+                        findings.append({
+                            "rule": "ra-nosemgrep-without-reason", "level": "block", "smell": "",
+                            "file": path, "line": number, "end_line": number,
+                            "message": "nosemgrep에는 규칙 id와 이유를 적으세요: // nosemgrep: ra-xxx -- 이유",
+                        })
     findings.sort(key=lambda f: (f["file"], f["line"], f["rule"]))
     return files, findings
 
@@ -248,6 +312,10 @@ def main():
     parser.add_argument("--targets", help="file with extra target paths (restassured-index-*)")
     parser.add_argument("--assert-helpers", dest="assert_helpers",
                         help="file with assertion helper names (restassured-index-*)")
+    parser.add_argument("--exclude-rule", action="append", default=[],
+                        help="rule id to skip (repeatable or comma-separated, e.g. ra-no-error-case-in-class)")
+    parser.add_argument("--error-level", choices=["warn", "error"], default="warn",
+                        help="minimum level to report: warn (block + warn, default) or error (block only)")
     parser.add_argument("--semgrep", default=os.environ.get("SEMGREP_BIN", "semgrep"))
     parser.add_argument("files", nargs="*", help="check these files instead of the git diff")
     args = parser.parse_args()
