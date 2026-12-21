@@ -45,23 +45,25 @@ set +e
 (cd "$work/repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --base main --format json \
   --exclude-rule "ra-no-error-case-in-class,skills.restassured-semgrep.rules.ra-log-all" \
   --exclude-rule ra-nosemgrep-without-reason \
-  --sarif "$work/excluded.sarif") > "$work/excluded.json"
+  --sarif "$work/excluded.sarif") > "$work/excluded.json" 2> "$work/excluded.err"
 ex_code=$?
 set -e
-python3 - "$work/excluded.json" "$work/excluded.sarif" "$ex_code" <<'PY'
+python3 - "$work/gate.json" "$work/excluded.json" "$work/excluded.sarif" "$work/excluded.err" "$ex_code" <<'PY'
 import json, sys
-data = json.load(open(sys.argv[1]))
-sarif = json.load(open(sys.argv[2]))
-code = int(sys.argv[3])
-assert code == 1, f"expected exit 1, got {code}"
-rules = {f["rule"] for f in data["findings"]}
+base = json.load(open(sys.argv[1]))
+data = json.load(open(sys.argv[2]))
+sarif = json.load(open(sys.argv[3]))
+err = open(sys.argv[4]).read()
+code = int(sys.argv[5])
 excluded = {"ra-no-error-case-in-class", "ra-log-all", "ra-nosemgrep-without-reason"}
-assert not (rules & excluded), f"excluded rules leaked into findings: {rules & excluded}"
-assert len(data["findings"]) == 10, f"expected 10 findings, got {len(data['findings'])}"
+expected = [f for f in base["findings"] if f["rule"] not in excluded]
+assert code == (1 if any(f["level"] == "block" for f in expected) else 0), f"unexpected exit {code}"
+assert data["findings"] == expected, f"findings mismatch: got {len(data['findings'])}, expected {len(expected)}"
 sarif_rules = {r["ruleId"].rsplit(".", 1)[-1] for run in sarif["runs"] for r in run["results"]}
 assert not (sarif_rules & excluded), f"excluded rules leaked into SARIF: {sarif_rules & excluded}"
+assert "excluded:" in err and "ra-no-error-case-in-class" in err, f"stderr missing excluded summary: {err}"
 PY
-echo "ok   --exclude-rule filters findings and SARIF"
+echo "ok   --exclude-rule filters findings, SARIF, and logs excluded rules"
 
 # 2. --exclude-rule "" (empty string, as passed by workflow defaults) matches baseline
 set +e
@@ -76,45 +78,56 @@ assert json.load(open(sys.argv[1])) == json.load(open(sys.argv[2])), "empty --ex
 PY
 echo "ok   empty --exclude-rule and --error-level warn match baseline"
 
-# 3. --exclude-rule ra-status-only works together with --assert-helpers
+# 3. --exclude-rule ra-status-only works together with --assert-helpers (and actually removes a present finding)
 printf "assertOrder\n" > "$work/helpers.txt"
 set +e
 (cd "$work/repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --base main --format json \
   --assert-helpers "$work/helpers.txt" --exclude-rule ra-status-only) > "$work/status-excluded.json"
 st_code=$?
 set -e
-python3 - "$work/status-excluded.json" "$st_code" <<'PY'
+python3 - "$work/gate.json" "$work/status-excluded.json" "$st_code" <<'PY'
 import json, sys
-data = json.load(open(sys.argv[1]))
-assert int(sys.argv[2]) == 1
+base = json.load(open(sys.argv[1]))
+data = json.load(open(sys.argv[2]))
+assert int(sys.argv[3]) == 1
+assert any(f["rule"] == "ra-status-only" for f in base["findings"]), "baseline fixture must contain ra-status-only"
 assert all(f["rule"] != "ra-status-only" for f in data["findings"]), "ra-status-only should be excluded"
+assert len(data["findings"]) == len([f for f in base["findings"] if f["rule"] != "ra-status-only"])
 PY
 echo "ok   --exclude-rule ra-status-only works with --assert-helpers"
 
-# 4. --error-level error keeps only block/error findings in JSON and SARIF
+# 4. --error-level error keeps only block/error findings in JSON, github output, step summary, and SARIF
+summary_file="$work/step-summary.md"
 set +e
-(cd "$work/repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --base main --format json \
-  --error-level error --sarif "$work/error-only.sarif") > "$work/error-only.json"
+(cd "$work/repo" && GITHUB_STEP_SUMMARY="$summary_file" SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" \
+  --base main --format github --error-level error --exclude-rule ra-no-error-case-in-class \
+  --sarif "$work/error-only.sarif") > "$work/error-only.gh" 2> "$work/error-only.err"
 err_code=$?
 set -e
-python3 - "$work/error-only.json" "$work/error-only.sarif" "$err_code" <<'PY'
+python3 - "$work/gate.json" "$work/error-only.gh" "$work/error-only.err" "$summary_file" "$work/error-only.sarif" "$err_code" <<'PY'
 import json, sys
-data = json.load(open(sys.argv[1]))
-sarif = json.load(open(sys.argv[2]))
-assert int(sys.argv[3]) == 1
-assert data["findings"], "expected blocking findings"
-assert all(f["level"] == "block" for f in data["findings"]), f"non-block findings leaked: {data['findings']}"
-assert len(data["findings"]) == 6, f"expected 6 blocking findings, got {len(data['findings'])}"
+base = json.load(open(sys.argv[1]))
+gh = open(sys.argv[2]).read().splitlines()
+err = open(sys.argv[3]).read()
+summary = open(sys.argv[4]).read()
+sarif = json.load(open(sys.argv[5]))
+assert int(sys.argv[6]) == 1
+expected_blocks = [f for f in base["findings"] if f["level"] == "block"]
+expected_hidden = len([f for f in base["findings"] if f["level"] != "block" and f["rule"] != "ra-no-error-case-in-class"])
+assert len(gh) == len(expected_blocks), f"expected {len(expected_blocks)} ::error lines, got {len(gh)}"
+assert all(line.startswith("::error ") for line in gh), f"non-error github annotation leaked: {gh}"
+assert f"{expected_hidden} warnings hidden" in err, f"stderr missing hidden warning count ({expected_hidden}): {err}"
+assert "ra-no-error-case-in-class" in summary and str(expected_hidden) in summary, f"summary missing filter info:\n{summary}"
+block_rule_ids = {f["rule"] for f in expected_blocks}
 for run in sarif["runs"]:
-    rule_levels = {r["id"]: r.get("defaultConfiguration", {}).get("level") for r in run["tool"]["driver"]["rules"]}
     for res in run["results"]:
-        lvl = res.get("level") or rule_levels.get(res["ruleId"])
-        assert lvl == "error", f"non-error SARIF result leaked: {res['ruleId']} ({lvl})"
+        short_id = res["ruleId"].rsplit(".", 1)[-1]
+        assert short_id in block_rule_ids, f"non-block SARIF result leaked: {short_id}"
 PY
-echo "ok   --error-level error filters out warnings in JSON and SARIF"
+echo "ok   --error-level error filters github output, step summary, stderr, and SARIF"
 
-# 5. Excluding all blocking rules yields exit 0 (and 0 findings with --error-level error)
-ALL_BLOCK="ra-nosemgrep-without-reason,ra-loose-status-code,ra-then-without-assertion,ra-swallowed-assertion-error,ra-hardcoded-bearer-token"
+# 5. Excluding all blocking rules yields exit 0 (derived dynamically from baseline)
+ALL_BLOCK="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(",".join(sorted({f["rule"] for f in d["findings"] if f["level"]=="block"})))' "$work/gate.json")"
 set +e
 (cd "$work/repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --base main --format json \
   --exclude-rule "$ALL_BLOCK" --error-level error --sarif "$work/zero.sarif") > "$work/zero.json"
@@ -130,13 +143,52 @@ assert all(len(run["results"]) == 0 for run in sarif["runs"])
 PY
 echo "ok   excluding all blocking rules exits 0"
 
-# 6. Invalid rule id exits 2
+# 6. --scope files and --all work with --exclude-rule and --error-level error
+set +e
+(cd "$work/repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --base main --scope files --format json \
+  --exclude-rule ra-no-error-case-in-class --error-level error) > "$work/scope-files.json"
+sf_code=$?
+(cd "$work/repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --all --format json \
+  --exclude-rule ra-no-error-case-in-class --error-level error) > "$work/all-mode.json"
+all_code=$?
+set -e
+python3 - "$work/scope-files.json" "$sf_code" "$work/all-mode.json" "$all_code" <<'PY'
+import json, sys
+for path, code in ((sys.argv[1], int(sys.argv[2])), (sys.argv[3], int(sys.argv[4]))):
+    data = json.load(open(path))
+    assert code == 1 and data["findings"], f"expected blocking findings in {path}"
+    assert all(f["level"] == "block" and f["rule"] != "ra-no-error-case-in-class" for f in data["findings"])
+PY
+echo "ok   --scope files and --all respect --exclude-rule and --error-level"
+
+# 7. Invalid syntax and unknown (typo) rule id both exit 2
 set +e
 (cd "$work/repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --base main \
   --exclude-rule "bad rule!") >/dev/null 2>"$work/bad.err"
 bad_code=$?
+(cd "$work/repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --base main \
+  --exclude-rule "ra-no-errr-case-in-class") >/dev/null 2>"$work/typo.err"
+typo_code=$?
 set -e
 if [ "$bad_code" != "2" ]; then
   echo "FAIL expected exit 2 for invalid --exclude-rule, got $bad_code"; cat "$work/bad.err"; exit 1
 fi
-echo "ok   invalid --exclude-rule exits 2"
+if [ "$typo_code" != "2" ] || ! grep -q "ra-no-errr-case-in-class" "$work/typo.err"; then
+  echo "FAIL expected exit 2 for unknown --exclude-rule, got $typo_code"; cat "$work/typo.err"; exit 1
+fi
+echo "ok   invalid and unknown --exclude-rule exit 2"
+
+# 8. Corrupted SARIF exits 2 (tool error, not exit 1 / unhandled traceback)
+printf "{not-json" > "$work/broken.sarif"
+python3 - "$skill/scripts" "$work/broken.sarif" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import semgrep_gate
+try:
+    semgrep_gate.filter_sarif(sys.argv[2], {"ra-log-all"}, "warn", set())
+except SystemExit as exc:
+    assert exc.code == 2, f"expected SystemExit(2), got {exc.code}"
+else:
+    raise AssertionError("expected SystemExit(2) on broken SARIF")
+PY
+echo "ok   broken SARIF exits 2"

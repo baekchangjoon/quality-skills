@@ -65,7 +65,7 @@ python3 skills/restassured-semgrep/scripts/semgrep_gate.py --base origin/main   
 python3 skills/restassured-semgrep/scripts/semgrep_gate.py --error-level error --exclude-rule ra-no-error-case-in-class --all
 ```
 
-Use `--exclude-rule ID` (repeatable or comma-separated, or `EXCLUDE_RULES` in the workflow) to skip specific rules without editing `rules/restassured.yml`, and `--error-level error` (or `ERROR_LEVEL: error`) to report blocking errors only instead of errors and warnings (`warn`, default).
+Use `--exclude-rule ID` (repeatable or comma-separated, or `EXCLUDE_RULES` in the workflow; unknown rule ids fail with exit 2) to skip specific rules without editing `rules/restassured.yml`, and `--error-level error` (or `ERROR_LEVEL: error`) as a reporting filter to show blocking errors only instead of errors and warnings (`warn`, default; exit status always depends on blocking findings only). Both options also filter SARIF results by `metadata.gate`, while SARIF keeps full-file results for scanned files regardless of `--scope lines`.
 
 ### Wider targets and helper-aware status checks (restassured-index-*)
 
