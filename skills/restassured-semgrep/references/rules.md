@@ -6,9 +6,9 @@
 
 | 규칙 | 냄새 | 잡는 것 | 고치는 법 |
 |---|---|---|---|
-| ra-loose-status-code | E3 | `statusCode(lessThan(500))`, `anyOf(is(200), is(204))`, `not(...)` 등 | 명세의 정확한 코드 하나로 좁힌다. 코드가 상황에 따라 달라지면 테스트를 상황별로 나눈다. |
-| ra-then-without-assertion | E4 | `.then();`, `.then().log().all();`, `.then().assertThat();` 로 끝나는 문장 | 상태 코드, Content-Type, 핵심 본문 필드를 단언한다. |
-| ra-swallowed-assertion-error | E7 | `catch (AssertionError e)`, `AssertionFailedError`, 다중 catch 포함 | catch를 없앤다. 재시도 목적이면 원인(데이터 준비, 비동기)을 고친다. |
+| ra-loose-status-code | E3 | `statusCode(lessThan(500))`, `anyOf(is(200), is(204))`, `isIn(..)`, `in(..)`, `not(..)` 등 (`Matchers.*`·`org.hamcrest.Matchers.*`·제네릭 타입 인자 포함) | 명세의 정확한 코드 하나로 좁힌다. 코드가 상황에 따라 달라지면 테스트를 상황별로 나눈다. |
+| ra-then-without-assertion | E4 | `.then();`, `.then().log().all();`, `.then().log().ifValidationFails(LogDetail.ALL);`, `.then().assertThat();`, `.then().assertThat().log().all();` 로 끝나거나 비단언 호출(`println`, `add`, 반환값을 버리는 래퍼/생성자)에 넘겨진 문장. 대입·`return`·삼항 반환·체이닝된 래퍼(`expectReceived(window(..then())).body(..)`)·단언 헬퍼 이름(`expect*`/`assert*`/`verify*`/`check*`/`validate*`/`should*`/`ensure*`)으로 넘긴 경우는 제외 | 상태 코드, Content-Type, 핵심 본문 필드를 단언한다. |
+| ra-swallowed-assertion-error | E7 | `catch (AssertionError e)` (`java.lang.AssertionError` 포함), `AssertionFailedError` (`org.opentest4j.*`, `junit.framework.*` 포함), 다중 catch 포함 | catch를 없앤다. 재시도 목적이면 원인(데이터 준비, 비동기)을 고친다. |
 | ra-hardcoded-bearer-token | S19 | `header("Authorization", "Bearer <20자 이상>")`, `oauth2("<20자 이상>")`, JWT 모양 문자열(상수로 넘긴 경우 포함) | 환경 변수·CI 비밀값에서 읽는다. 커밋된 토큰은 폐기한다. 값은 보고서에 옮기지 않는다. |
 | ra-nosemgrep-without-reason | - | 규칙 id나 `-- 이유` 없이 추가된 `nosemgrep` (게이트 스크립트가 검사) | `// nosemgrep: ra-xxx -- 이유` 형식으로 적는다. |
 
@@ -16,17 +16,17 @@
 
 | 규칙 | 냄새 | 잡는 것 | 오탐이 나는 경우 |
 |---|---|---|---|
-| ra-status-only | E1 | 체인이 `.then().statusCode(200);` 로 끝나고, 같은 메서드에 `body(..)`, `extract()`, `jsonPath()`, `as(..)`, `assertThat(..)`, `assertEquals(..)` 가 없음. 204/205/304는 제외 | 헬퍼 메서드·공통 `ResponseSpecification` 안에서 본문을 검증할 때 (파일 밖이라 못 봄. `--assert-helpers` 로 헬퍼 이름을 주면 그 헬퍼를 부르는 메서드는 제외), `spec(..)` 이 본문을 검증할 때 |
-| ra-existence-only-body | E2 | `body(path, notNullValue())`, `not(empty())`, `not(emptyString())`, `greaterThan(0)` | 서버가 만드는 값(생성 id, 타임스탬프)은 존재 확인 외에 할 게 없을 수 있다. 이 경우 다른 필드 단언이 함께 있으면 숨긴다. |
-| ra-body-contains-string | E5 | `asString().contains(..)`, `body(containsString(..))`, `assertThat(r.asString()).contains(..)` | 본문이 JSON이 아닌 텍스트·HTML일 때 |
-| ra-write-without-follow-up (INFO) | E8 | `post/put/patch/delete(..).then().statusCode(..);` 로 끝나고 같은 메서드에 `get(..)`, 본문 단언, `extract()` 가 없음 | 반영 확인을 다른 테스트나 DB 조회로 할 때 |
+| ra-status-only | E1 | 체인이 `.then().statusCode(200);` (중간에 `assertThat()`·`log().$LOG(...)` 포함)로 끝나고, 같은 메서드에 `body(..)`, `extract()`, `jsonPath()`, `as(..)`, `assertThat(..)`, `assertEquals(..)` 가 없음. 204/205/304 (`HttpStatus.SC_NO_CONTENT`/`SC_NOT_MODIFIED`/`NO_CONTENT.value()`, 한정 `is`/`equalTo` 포함)와 느슨한 매처는 제외 | 헬퍼 메서드·공통 `ResponseSpecification` 안에서 본문을 검증할 때 (파일 밖이라 못 봄. `--assert-helpers` 로 헬퍼 이름을 주면 그 헬퍼를 부르는 메서드는 제외), `spec(..)` 이 본문을 검증할 때 |
+| ra-existence-only-body | E2 | `body(path, notNullValue())`, `not(nullValue())`, `not(empty())`, `not(emptyString())`, `greaterThan(0)` (`Matchers.*`·`org.hamcrest.Matchers.*`·`is(..)` 감싸기 포함) | 서버가 만드는 값(생성 id, 타임스탬프)은 존재 확인 외에 할 게 없을 수 있다. 이 경우 다른 필드 단언이 함께 있으면 숨긴다. |
+| ra-body-contains-string | E5 | `asString().contains(..)`, `body(containsString(..))` (`Matchers.*`·`is(..)`·`containsStringIgnoringCase` 포함), `assertThat(r.asString()).contains(..)` | 본문이 JSON이 아닌 텍스트·HTML일 때 |
+| ra-write-without-follow-up (INFO) | E8 | `post/put/patch/delete(..).then().statusCode(..);` (`assertThat()`·`log().$LOG(...)` 포함)로 끝나고 같은 메서드에 `get(..)`, 본문 단언, `extract()` 가 없음 (`return`·변수 대입은 제외) | 반영 확인을 다른 테스트나 DB 조회로 할 때 |
 | ra-thread-sleep | W13 | `Thread.sleep`, `TimeUnit.X.sleep` | 속도 제한 같은 의도된 대기 (이유를 적어 숨김) |
-| ra-response-time-assertion (INFO) | W14 | `time(lessThan(..))` | 성능 SLA를 일부러 기능 테스트에서 볼 때 |
+| ra-response-time-assertion (INFO) | W14 | `time(lessThan(..))`, `time(lessThanOrEqualTo(..))` (`Matchers.*`·`is(..)` 포함) | 성능 SLA를 일부러 기능 테스트에서 볼 때 |
 | ra-hardcoded-base-uri | S21 | `baseUri("http..")`, `RestAssured.baseURI = "http.."`, `get("http://..")` 같은 절대 URL | 외부 고정 주소(공개 스텁 등)를 일부러 칠 때 |
 | ra-hardcoded-credentials | S19 | `basic("id", "pw")`, `preemptive().basic(..)`, `digest(..)`, `form(..)` 리터럴 | 로컬 전용 가짜 계정 (그래도 설정으로 모으는 것을 권장) |
 | ra-log-all | S20 | `log().all()`, `log().headers()` | 로컬 디버깅 중인 코드 (커밋 전에 `ifValidationFails()` 로) |
 | ra-relaxed-https | S22 | `relaxedHTTPSValidation()` | 로컬 자체 서명 인증서 전용 프로필 |
-| ra-no-error-case-in-class (INFO) | W15 | `statusCode(..)` 를 쓰는데 4xx(숫자, `SC_*`, `HttpStatus.*`) 단언이 하나도 없는 클래스 | 오류 테스트를 다른 클래스에 모아 둔 경우 (파일 밖이라 못 봄) |
+| ra-no-error-case-in-class (INFO) | W15 | `statusCode(..)` 를 쓰는데 4xx(숫자, `SC_*`, `HttpStatus.SC_*`, `HttpStatus.*`, `Matchers.is(4xx)`/`equalTo`/`anyOf` 포함) 단언이 하나도 없는 클래스 | 오류 테스트를 다른 클래스에 모아 둔 경우 (파일 밖이라 못 봄) |
 
 ## 정규식 게이트(restassured-unslop)와 차이
 
