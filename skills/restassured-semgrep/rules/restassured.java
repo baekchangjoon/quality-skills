@@ -81,6 +81,14 @@ class LooseStatusTest {
     }
 
     @Test
+    void looseTwoLevelNestedGenericLimit() {
+        // todoruleid: ra-loose-status-code
+        given().when().get("/users/1").then()
+            .statusCode(Matchers.<java.util.Map<String, java.util.List<Integer>>>isIn(java.util.List.of(200, 201)))
+            .body("id", equalTo(1));
+    }
+
+    @Test
     void exact() {
         // ok: ra-loose-status-code
         given().when().get("/users/1").then().statusCode(is(200)).body("id", equalTo(1));
@@ -125,6 +133,12 @@ class NoAssertionTest {
     }
 
     @Test
+    void logWithNestedParensAssertThatOnly() {
+        // ruleid: ra-then-without-assertion
+        given().when().get("/users").then().log().ifStatusCodeMatches(is(400)).assertThat();
+    }
+
+    @Test
     void withAssertion() {
         // ok: ra-then-without-assertion
         given().when().get("/users").then().log().ifValidationFails().statusCode(200).body("size()", equalTo(2));
@@ -159,6 +173,12 @@ class NoAssertionTest {
     void passedToUpperCaseAssertHelper() {
         // ok: ra-then-without-assertion
         ExpectResponse(given().when().get("/users").then());
+    }
+
+    @Test
+    void passedToExactCheckHelper() {
+        // ok: ra-then-without-assertion
+        check(given().when().get("/users").then());
     }
 
     @Test
@@ -212,6 +232,24 @@ class NoAssertionTest {
     }
 
     @Test
+    void passedToCheckout() {
+        // ruleid: ra-then-without-assertion
+        Checkout(given().when().get("/users").then());
+    }
+
+    @Test
+    void passedToCheckpoint() {
+        // ruleid: ra-then-without-assertion
+        checkpoint(given().when().get("/users").then());
+    }
+
+    @Test
+    void passedToPrintlnWithNestedParenLog() {
+        // ruleid: ra-then-without-assertion
+        System.out.println(given().when().get("/users").then().log().ifStatusCodeMatches(is(400)));
+    }
+
+    @Test
     void printlnAfterAssertHelper() {
         // ok: ra-then-without-assertion
         System.out.println(expectReceived(given().when().get("/users").then()));
@@ -250,6 +288,9 @@ class NoAssertionTest {
     ValidatableResponse window(ValidatableResponse r) { return r; }
     ValidatableResponse expectReceived(ValidatableResponse r) { return r.statusCode(200); }
     ValidatableResponse ExpectResponse(ValidatableResponse r) { return r.statusCode(200); }
+    ValidatableResponse check(ValidatableResponse r) { return r.statusCode(200); }
+    void Checkout(ValidatableResponse r) {}
+    void checkpoint(ValidatableResponse r) {}
 }
 
 class SwallowTest {

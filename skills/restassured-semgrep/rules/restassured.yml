@@ -37,7 +37,7 @@ rules:
                   - pattern: $X.assertThat()
                   - metavariable-regex:
                       metavariable: $X
-                      regex: '(?s)^.*\.then\s*\(\s*\)(?:\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?\s*$'
+                      regex: '(?s)^.*\.then\s*\(\s*\)(?:\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\))?\s*$'
               - patterns:
                   - pattern: $X.$M(...)
                   - metavariable-regex:
@@ -55,12 +55,12 @@ rules:
           - pattern-not-inside: new $T(..., $X.$M(...), ...)
       - patterns:
           - pattern: $FN(..., $ARG, ...)
-          - metavariable-regex:
+          - metavariable-regex: &non-assert-fn
               metavariable: $FN
-              regex: '^(?!(?i)(?:expect|assert|verify|check|validate|should|ensure))'
-          - metavariable-regex:
+              regex: '^(?!(?:[Ee]xpect|[Aa]ssert|[Vv]erify|[Cc]heck|[Vv]alidate|[Ss]hould|[Ee]nsure)(?:$|[A-Z_0-9]))'
+          - metavariable-regex: &then-arg-regex
               metavariable: $ARG
-              regex: '(?s)^(?:(?:(?!(?:[\w.]+\.)?(?i)(?:expect|assert|verify|check|validate|should|ensure))[\w.]+\s*\(.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?\s*\))|(?:.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?))\s*$'
+              regex: '(?s)^(?:(?:(?!(?:[\w.]+\.)?(?:[Ee]xpect|[Aa]ssert|[Vv]erify|[Cc]heck|[Vv]alidate|[Ss]hould|[Ee]nsure)(?:$|[A-Z_0-9]))[\w.]+\s*\(.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\))?\s*\))|(?:.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\))?))\s*$'
           - pattern-not-inside: $FN(..., $ARG, ...).$NEXT(...)
           - pattern-not-inside: $V = $FN(..., $ARG, ...);
           - pattern-not-inside: return $FN(..., $ARG, ...);
@@ -70,12 +70,8 @@ rules:
           - focus-metavariable: $ARG
       - patterns:
           - pattern: $O.$FN(..., $ARG, ...)
-          - metavariable-regex:
-              metavariable: $FN
-              regex: '^(?!(?i)(?:expect|assert|verify|check|validate|should|ensure))'
-          - metavariable-regex:
-              metavariable: $ARG
-              regex: '(?s)^(?:(?:(?!(?:[\w.]+\.)?(?i)(?:expect|assert|verify|check|validate|should|ensure))[\w.]+\s*\(.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?\s*\))|(?:.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?))\s*$'
+          - metavariable-regex: *non-assert-fn
+          - metavariable-regex: *then-arg-regex
           - pattern-not-inside: $O.$FN(..., $ARG, ...).$NEXT(...)
           - pattern-not-inside: $V = $O.$FN(..., $ARG, ...);
           - pattern-not-inside: return $O.$FN(..., $ARG, ...);
@@ -85,9 +81,7 @@ rules:
           - focus-metavariable: $ARG
       - patterns:
           - pattern: new $T(..., $ARG, ...)
-          - metavariable-regex:
-              metavariable: $ARG
-              regex: '(?s)^(?:(?:(?!(?:[\w.]+\.)?(?i)(?:expect|assert|verify|check|validate|should|ensure))[\w.]+\s*\(.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?\s*\))|(?:.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?))\s*$'
+          - metavariable-regex: *then-arg-regex
           - pattern-not-inside: new $T(..., $ARG, ...).$NEXT(...)
           - pattern-not-inside: $V = new $T(..., $ARG, ...);
           - pattern-not-inside: return new $T(..., $ARG, ...);
