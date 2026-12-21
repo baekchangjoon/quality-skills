@@ -69,6 +69,18 @@ class LooseStatusTest {
     }
 
     @Test
+    void looseIn() {
+        // ruleid: ra-loose-status-code
+        given().when().get("/users/1").then().statusCode(in(java.util.List.of(200, 201)));
+    }
+
+    @Test
+    void looseNestedGenericTypeArg() {
+        // ruleid: ra-loose-status-code
+        given().when().get("/users/1").then().statusCode(Matchers.<java.util.List<Integer>>isIn(java.util.List.of(200, 201)));
+    }
+
+    @Test
     void exact() {
         // ok: ra-loose-status-code
         given().when().get("/users/1").then().statusCode(is(200)).body("id", equalTo(1));
@@ -144,6 +156,12 @@ class NoAssertionTest {
     }
 
     @Test
+    void passedToUpperCaseAssertHelper() {
+        // ok: ra-then-without-assertion
+        ExpectResponse(given().when().get("/users").then());
+    }
+
+    @Test
     void assignedAfterAssertThat() {
         // ok: ra-then-without-assertion
         ValidatableResponse vr = given().when().get("/users").then().assertThat();
@@ -188,6 +206,18 @@ class NoAssertionTest {
     }
 
     @Test
+    void passedToNestedNonAssertingCalls() {
+        // ruleid: ra-then-without-assertion
+        System.out.println(window(given().when().get("/users").then()));
+    }
+
+    @Test
+    void printlnAfterAssertHelper() {
+        // ok: ra-then-without-assertion
+        System.out.println(expectReceived(given().when().get("/users").then()));
+    }
+
+    @Test
     void assignedViaTernary(boolean cond) {
         // ok: ra-then-without-assertion
         ValidatableResponse vr = cond ? given().when().get("/users").then() : null;
@@ -219,6 +249,7 @@ class NoAssertionTest {
 
     ValidatableResponse window(ValidatableResponse r) { return r; }
     ValidatableResponse expectReceived(ValidatableResponse r) { return r.statusCode(200); }
+    ValidatableResponse ExpectResponse(ValidatableResponse r) { return r.statusCode(200); }
 }
 
 class SwallowTest {
