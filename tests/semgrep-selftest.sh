@@ -117,7 +117,8 @@ expected_hidden = len([f for f in base["findings"] if f["level"] != "block" and 
 assert len(gh) == len(expected_blocks), f"expected {len(expected_blocks)} ::error lines, got {len(gh)}"
 assert all(line.startswith("::error ") for line in gh), f"non-error github annotation leaked: {gh}"
 assert f"{expected_hidden} warnings hidden" in err, f"stderr missing hidden warning count ({expected_hidden}): {err}"
-assert "ra-no-error-case-in-class" in summary and str(expected_hidden) in summary, f"summary missing filter info:\n{summary}"
+assert f"숨긴 경고 {expected_hidden}건" in summary, f"summary missing exact hidden warning phrase:\n{summary}"
+assert "제외한 규칙: `ra-no-error-case-in-class`" in summary, f"summary missing excluded rule line:\n{summary}"
 block_rule_ids = {f["rule"] for f in expected_blocks}
 for run in sarif["runs"]:
     for res in run["results"]:
@@ -178,17 +179,36 @@ if [ "$typo_code" != "2" ] || ! grep -q "ra-no-errr-case-in-class" "$work/typo.e
 fi
 echo "ok   invalid and unknown --exclude-rule exit 2"
 
-# 8. Corrupted SARIF exits 2 (tool error, not exit 1 / unhandled traceback)
-printf "{not-json" > "$work/broken.sarif"
-python3 - "$skill/scripts" "$work/broken.sarif" <<'PY'
-import sys
-sys.path.insert(0, sys.argv[1])
-import semgrep_gate
-try:
-    semgrep_gate.filter_sarif(sys.argv[2], {"ra-log-all"}, "warn", set())
-except SystemExit as exc:
-    assert exc.code == 2, f"expected SystemExit(2), got {exc.code}"
-else:
-    raise AssertionError("expected SystemExit(2) on broken SARIF")
-PY
-echo "ok   broken SARIF exits 2"
+# 8. Corrupted SARIF exits 2 through the full CLI path (tool error, not exit 1 / unhandled traceback)
+cat > "$work/fake-semgrep.sh" <<'EOF'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  case "$arg" in
+    --sarif-output=*)
+      printf "{not-json" > "${arg#--sarif-output=}"
+      ;;
+  esac
+done
+printf '{"results":[{"check_id":"rules.ra-log-all","path":"src/test/java/api/UserApiIT.java","start":{"line":29},"end":{"line":29},"extra":{"message":"m","metadata":{"gate":"warn"}}}],"errors":[]}\n'
+EOF
+chmod +x "$work/fake-semgrep.sh"
+set +e
+(cd "$work/repo" && python3 "$skill/scripts/semgrep_gate.py" --semgrep "$work/fake-semgrep.sh" \
+  --base main --exclude-rule ra-log-all --sarif "$work/broken.sarif") >/dev/null 2>"$work/broken.err"
+broken_code=$?
+set -e
+if [ "$broken_code" != "2" ] || ! grep -q "failed to filter SARIF" "$work/broken.err"; then
+  echo "FAIL expected exit 2 on broken SARIF via CLI, got $broken_code"; cat "$work/broken.err"; exit 1
+fi
+echo "ok   broken SARIF exits 2 via full CLI path"
+
+# 9. Non-local --config (e.g. registry p/java) warns on stderr when skipping unknown-rule validation
+set +e
+(cd "$work/repo" && python3 "$skill/scripts/semgrep_gate.py" --semgrep "$work/fake-semgrep.sh" \
+  --config p/java --base main --exclude-rule ra-log-all,ra-nosemgrep-without-reason) >/dev/null 2>"$work/registry.err"
+reg_code=$?
+set -e
+if [ "$reg_code" != "0" ] || ! grep -q "skipping unknown --exclude-rule check" "$work/registry.err"; then
+  echo "FAIL expected stderr warning for non-local --config, got exit $reg_code"; cat "$work/registry.err"; exit 1
+fi
+echo "ok   non-local --config emits stderr warning when skipping rule id check"

@@ -23,8 +23,9 @@ Usage:
 --assert-helpers FILE: names of methods that check a response they are given. ra-status-only
   is not reported in a method that calls one of them. Other rules are unchanged.
 --exclude-rule ID: skip one or more rule ids (repeatable or comma-separated; short id or full
-  Semgrep check_id). Unknown rule ids fail with exit 2. Excluded rules are omitted from findings,
-  exit status, and SARIF output.
+  Semgrep check_id — dotted ids are matched by their last segment). Unknown rule ids fail with
+  exit 2 for local --config paths (non-local configs like registry packs warn on stderr and skip
+  the check). Excluded rules are omitted from findings, exit status, and SARIF output.
 --error-level LEVEL: reporting filter — warn (default, report error/block and warn) or error
   (report error/block only). Does not change exit codes (still 1 iff any blocking finding remains).
   SARIF reflects --exclude-rule and --error-level (gate-based), while keeping full-file results for
@@ -137,7 +138,12 @@ def parse_excluded_rules(raw_values, config=None):
         raise SystemExit(2)
     if excluded and config:
         known = load_known_rule_ids(config)
-        if known is not None:
+        if known is None:
+            sys.stderr.write(
+                f"semgrep gate: --config {config} is not a local path; "
+                f"skipping unknown --exclude-rule check\n"
+            )
+        else:
             unknown = sorted(excluded - known)
             if unknown:
                 sys.stderr.write(f"--exclude-rule: unknown rule id: {', '.join(unknown[:5])}\n")
@@ -150,6 +156,7 @@ def filter_sarif(sarif_path, excluded_rules, error_level, block_rules):
         return
     if not excluded_rules and error_level != "error":
         return
+    tmp_path = None
     try:
         with open(sarif_path, encoding="utf-8") as handle:
             data = json.load(handle)
@@ -163,9 +170,19 @@ def filter_sarif(sarif_path, excluded_rules, error_level, block_rules):
                     continue
                 kept.append(res)
             run["results"] = kept
-        with open(sarif_path, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, ensure_ascii=False)
+        sarif_dir = os.path.dirname(os.path.abspath(sarif_path))
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=sarif_dir, delete=False, prefix=".sarif-tmp-"
+        ) as tmp:
+            tmp_path = tmp.name
+            json.dump(data, tmp, ensure_ascii=False)
+        os.replace(tmp_path, sarif_path)
     except (OSError, json.JSONDecodeError, TypeError, KeyError, AttributeError) as exc:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
         sys.stderr.write(f"semgrep gate: failed to filter SARIF {sarif_path}: {exc}\n")
         raise SystemExit(2)
 
