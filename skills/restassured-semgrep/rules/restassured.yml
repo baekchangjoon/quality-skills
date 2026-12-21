@@ -14,7 +14,11 @@ rules:
     patterns:
       - pattern-either:
           - pattern: $R.statusCode($MATCHER(...))
+          - pattern: $R.statusCode($CLS.$MATCHER(...))
           - pattern: $R.statusCode(is($MATCHER(...)))
+          - pattern: $R.statusCode(is($CLS.$MATCHER(...)))
+          - pattern: $R.statusCode($IS_CLS.is($MATCHER(...)))
+          - pattern: $R.statusCode($IS_CLS.is($CLS.$MATCHER(...)))
       - metavariable-regex:
           metavariable: $MATCHER
           regex: ^(lessThan|lessThanOrEqualTo|greaterThan|greaterThanOrEqualTo|anyOf|allOf|either|oneOf|isOneOf|not|both|anything)$
@@ -26,22 +30,49 @@ rules:
       then() 뒤에 단언이 없습니다. 응답을 받기만 하고 아무것도 확인하지 않습니다.
     metadata: {gate: block, smell: E4, category: no-assertion}
     # A statement pattern in Semgrep also matches nested sub-expressions, so each
-    # variant excludes the case where the chain goes on (.then().statusCode(..)).
+    # variant excludes cases where the ValidatableResponse is chained, assigned,
+    # returned, or passed as an argument to a wrapper/helper.
     pattern-either:
       - patterns:
           - pattern: $R.then()
           - pattern-not-inside: $R.then().$NEXT(...)
           - pattern-not-inside: $V = $R.then();
           - pattern-not-inside: return $R.then();
+          - pattern-not-inside: $FN(..., $R.then(), ...)
+          - pattern-not-inside: $O.$FN(..., $R.then(), ...)
+          - pattern-not-inside: new $T(..., $R.then(), ...)
       - patterns:
           - pattern: $R.then().assertThat()
           - pattern-not-inside: $R.then().assertThat().$NEXT(...)
+          - pattern-not-inside: $V = $R.then().assertThat();
+          - pattern-not-inside: return $R.then().assertThat();
+          - pattern-not-inside: $FN(..., $R.then().assertThat(), ...)
+          - pattern-not-inside: $O.$FN(..., $R.then().assertThat(), ...)
+          - pattern-not-inside: new $T(..., $R.then().assertThat(), ...)
       - patterns:
-          - pattern: $R.then().log().$LOG()
-          - pattern-not-inside: $R.then().log().$LOG().$NEXT(...)
+          - pattern: $R.then().log().$LOG(...)
+          - pattern-not-inside: $R.then().log().$LOG(...).$NEXT(...)
+          - pattern-not-inside: $V = $R.then().log().$LOG(...);
+          - pattern-not-inside: return $R.then().log().$LOG(...);
+          - pattern-not-inside: $FN(..., $R.then().log().$LOG(...), ...)
+          - pattern-not-inside: $O.$FN(..., $R.then().log().$LOG(...), ...)
+          - pattern-not-inside: new $T(..., $R.then().log().$LOG(...), ...)
       - patterns:
-          - pattern: $R.then().log().$LOG().assertThat()
-          - pattern-not-inside: $R.then().log().$LOG().assertThat().$NEXT(...)
+          - pattern: $R.then().log().$LOG(...).assertThat()
+          - pattern-not-inside: $R.then().log().$LOG(...).assertThat().$NEXT(...)
+          - pattern-not-inside: $V = $R.then().log().$LOG(...).assertThat();
+          - pattern-not-inside: return $R.then().log().$LOG(...).assertThat();
+          - pattern-not-inside: $FN(..., $R.then().log().$LOG(...).assertThat(), ...)
+          - pattern-not-inside: $O.$FN(..., $R.then().log().$LOG(...).assertThat(), ...)
+          - pattern-not-inside: new $T(..., $R.then().log().$LOG(...).assertThat(), ...)
+      - patterns:
+          - pattern: $R.then().assertThat().log().$LOG(...)
+          - pattern-not-inside: $R.then().assertThat().log().$LOG(...).$NEXT(...)
+          - pattern-not-inside: $V = $R.then().assertThat().log().$LOG(...);
+          - pattern-not-inside: return $R.then().assertThat().log().$LOG(...);
+          - pattern-not-inside: $FN(..., $R.then().assertThat().log().$LOG(...), ...)
+          - pattern-not-inside: $O.$FN(..., $R.then().assertThat().log().$LOG(...), ...)
+          - pattern-not-inside: new $T(..., $R.then().assertThat().log().$LOG(...), ...)
 
   - id: ra-swallowed-assertion-error
     languages: [java]
@@ -53,9 +84,13 @@ rules:
       - pattern: |
           try { ... } catch (AssertionError $E) { ... }
       - pattern: |
+          try { ... } catch (java.lang.AssertionError $E) { ... }
+      - pattern: |
           try { ... } catch (AssertionFailedError $E) { ... }
       - pattern: |
           try { ... } catch (org.opentest4j.AssertionFailedError $E) { ... }
+      - pattern: |
+          try { ... } catch (junit.framework.AssertionFailedError $E) { ... }
       # Semgrep cannot bind one type of a multi-catch, so multi-catch is matched as text.
       - pattern-regex: 'catch\s*\(\s*(?:final\s+)?(?:[\w.]+\s*\|\s*)+(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\b|catch\s*\(\s*(?:final\s+)?(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\s*\|'
 
@@ -96,14 +131,20 @@ rules:
               - pattern: $R.then().assertThat().statusCode($S)
               - pattern-not-inside: $R.then().assertThat().statusCode($S).$NEXT(...)
           - patterns:
-              - pattern: $R.then().log().$LOG().statusCode($S)
-              - pattern-not-inside: $R.then().log().$LOG().statusCode($S).$NEXT(...)
+              - pattern: $R.then().log().$LOG(...).statusCode($S)
+              - pattern-not-inside: $R.then().log().$LOG(...).statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.then().log().$LOG(...).assertThat().statusCode($S)
+              - pattern-not-inside: $R.then().log().$LOG(...).assertThat().statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.then().assertThat().log().$LOG(...).statusCode($S)
+              - pattern-not-inside: $R.then().assertThat().log().$LOG(...).statusCode($S).$NEXT(...)
       - pattern-not-inside: $V = $E;
       - pattern-not-inside: return $E;
       # 204/205/304 have no body; loose matchers are ra-loose-status-code's job.
       - metavariable-regex:
           metavariable: $S
-          regex: '^(?!(?:is\()?(?:204|205|304|HttpStatus\.SC_NO_CONTENT|SC_NO_CONTENT)\b)(?!(?:lessThan|lessThanOrEqualTo|greaterThan|greaterThanOrEqualTo|anyOf|allOf|either|oneOf|isOneOf|not|both|anything)\b)'
+          regex: '^(?!(?:(?:[\w.]+\.)?(?:is|equalTo)\s*\(\s*)?(?:204|205|304|(?:[\w.]+\.)?(?:SC_NO_CONTENT|SC_RESET_CONTENT|SC_NOT_MODIFIED|NO_CONTENT|RESET_CONTENT|NOT_MODIFIED))\b)(?!(?:(?:[\w.]+\.)?is\s*\(\s*)?(?:[\w.]+\.)?(?:lessThan|lessThanOrEqualTo|greaterThan|greaterThanOrEqualTo|anyOf|allOf|either|oneOf|isOneOf|not|both|anything)\b)'
       # skip when the same method checks the response another way
       - pattern-not-inside: |
           $T $M(...) { ... assertThat($A, ...); ... }
@@ -132,10 +173,25 @@ rules:
     metadata: {gate: warn, smell: E2, category: weak-assertion}
     pattern-either:
       - pattern: $R.body($PATH, notNullValue())
+      - pattern: $R.body($PATH, $C.notNullValue())
       - pattern: $R.body($PATH, is(notNullValue()))
+      - pattern: $R.body($PATH, is($C.notNullValue()))
+      - pattern: $R.body($PATH, $IC.is(notNullValue()))
+      - pattern: $R.body($PATH, $IC.is($C.notNullValue()))
+      - pattern: $R.body($PATH, not(nullValue()))
+      - pattern: $R.body($PATH, not($C.nullValue()))
+      - pattern: $R.body($PATH, $NC.not(nullValue()))
+      - pattern: $R.body($PATH, $NC.not($C.nullValue()))
       - pattern: $R.body($PATH, not(emptyString()))
+      - pattern: $R.body($PATH, not($C.emptyString()))
+      - pattern: $R.body($PATH, $NC.not(emptyString()))
+      - pattern: $R.body($PATH, $NC.not($C.emptyString()))
       - pattern: $R.body($PATH, not(empty()))
+      - pattern: $R.body($PATH, not($C.empty()))
+      - pattern: $R.body($PATH, $NC.not(empty()))
+      - pattern: $R.body($PATH, $NC.not($C.empty()))
       - pattern: $R.body($PATH, greaterThan(0))
+      - pattern: $R.body($PATH, $C.greaterThan(0))
 
   - id: ra-body-contains-string
     languages: [java]
@@ -146,7 +202,11 @@ rules:
     pattern-either:
       - pattern: $R.asString().contains(...)
       - pattern: $R.body(containsString(...))
+      - pattern: $R.body($C.containsString(...))
       - pattern: $R.body(is(containsString(...)))
+      - pattern: $R.body(is($C.containsString(...)))
+      - pattern: $R.body($IC.is(containsString(...)))
+      - pattern: $R.body($IC.is($C.containsString(...)))
       - pattern: assertThat($R.asString()).contains(...)
 
   - id: ra-write-without-follow-up
@@ -163,7 +223,17 @@ rules:
           - patterns:
               - pattern: $R.$VERB(...).then().assertThat().statusCode($S)
               - pattern-not-inside: $R.$VERB(...).then().assertThat().statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.$VERB(...).then().log().$LOG(...).statusCode($S)
+              - pattern-not-inside: $R.$VERB(...).then().log().$LOG(...).statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.$VERB(...).then().log().$LOG(...).assertThat().statusCode($S)
+              - pattern-not-inside: $R.$VERB(...).then().log().$LOG(...).assertThat().statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.$VERB(...).then().assertThat().log().$LOG(...).statusCode($S)
+              - pattern-not-inside: $R.$VERB(...).then().assertThat().log().$LOG(...).statusCode($S).$NEXT(...)
       - pattern-not-inside: $V = $E;
+      - pattern-not-inside: return $E;
       - metavariable-regex: {metavariable: $VERB, regex: '^(post|put|patch|delete)$'}
       - pattern-not-inside: |
           $T $M(...) { ... $X.get(...); ... }
@@ -192,7 +262,11 @@ rules:
     message: >-
       기능 테스트 안의 응답 시간 단언은 CI에서 흔들립니다. 성능 테스트로 옮기는 것을 검토하세요.
     metadata: {gate: warn, smell: W14, category: flaky}
-    pattern: $R.time(lessThan(...), ...)
+    pattern-either:
+      - pattern: $R.time(lessThan(...), ...)
+      - pattern: $R.time($C.lessThan(...), ...)
+      - pattern: $R.time(lessThanOrEqualTo(...), ...)
+      - pattern: $R.time($C.lessThanOrEqualTo(...), ...)
 
   - id: ra-hardcoded-base-uri
     languages: [java]
@@ -256,5 +330,5 @@ rules:
           class $C { ... }
       # whole file, only when it asserts status codes at all
       - pattern-regex: '(?s)\A(?=.*\.statusCode\s*\().*\z'
-      - pattern-not-regex: '\.statusCode\s*\(\s*(?:is\s*\(\s*)?(?:4\d\d|SC_(?:BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|METHOD_NOT_ALLOWED|CONFLICT|GONE|PRECONDITION_FAILED|UNSUPPORTED_MEDIA_TYPE|UNPROCESSABLE_ENTITY|TOO_MANY_REQUESTS)|(?:HttpStatus\.)?(?:BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|CONFLICT|UNPROCESSABLE_ENTITY))'
+      - pattern-not-regex: '\.statusCode\s*\(\s*(?:(?:[\w.]+\.)?(?:is|equalTo)\s*\(\s*)?(?:4\d\d|(?:[\w.]+\.)?(?:SC_(?:BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|METHOD_NOT_ALLOWED|CONFLICT|GONE|PRECONDITION_FAILED|UNSUPPORTED_MEDIA_TYPE|UNPROCESSABLE_ENTITY|TOO_MANY_REQUESTS)|BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|CONFLICT|UNPROCESSABLE_ENTITY))'
       - focus-metavariable: $C
