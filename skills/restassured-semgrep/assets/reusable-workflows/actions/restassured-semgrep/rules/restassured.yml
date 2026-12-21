@@ -1,0 +1,333 @@
+# Semgrep rules for REST Assured API tests (Java).
+# Rule ids start with ra-. metadata.smell links to restassured-unslop references/smells.md.
+# metadata.gate: block = high precision, fails the PR check. warn = annotation only.
+# severity follows the gate: block -> ERROR, warn -> WARNING or INFO.
+# Test cases for every rule are in restassured.java next to this file (semgrep --test).
+rules:
+  # ---------------- block ----------------
+  - id: ra-loose-status-code
+    languages: [java]
+    severity: ERROR
+    message: >-
+      느슨한 상태 코드 단언입니다 (statusCode($S)). 명세에 적힌 정확한 코드로 좁히세요.
+    metadata: {gate: block, smell: E3, category: weak-assertion}
+    patterns:
+      - pattern: $R.statusCode($S)
+      - metavariable-regex:
+          metavariable: $S
+          regex: '^(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?(?:lessThan|lessThanOrEqualTo|greaterThan|greaterThanOrEqualTo|anyOf|allOf|either|oneOf|isOneOf|in|isIn|not|both|anything)\s*\('
+
+  - id: ra-then-without-assertion
+    languages: [java]
+    severity: ERROR
+    message: >-
+      then() 뒤에 단언이 없습니다. 응답을 받기만 하고 아무것도 확인하지 않습니다.
+    metadata: {gate: block, smell: E4, category: no-assertion}
+    # A statement pattern in Semgrep also matches nested sub-expressions, so the
+    # standalone branch unifies all 5 .then() forms on $X.$M(...) and applies the
+    # exclusion list once. The call/constructor branches still flag non-asserting
+    # consumers whose return value is discarded (including 1-level wrappers like
+    # println(window(...then()))).
+    pattern-either:
+      - patterns:
+          - pattern: $X.$M(...)
+          - pattern-either:
+              - pattern: $X.then()
+              - patterns:
+                  - pattern: $X.assertThat()
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: '(?s)^.*\.then\s*\(\s*\)(?:\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\))?\s*$'
+              - patterns:
+                  - pattern: $X.$M(...)
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: '(?s)^.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\))?\s*\.\s*log\s*\(\s*\)\s*$'
+          - pattern-not-inside: $X.$M(...).$NEXT(...)
+          - pattern-not-inside: $V = $X.$M(...);
+          - pattern-not-inside: return $X.$M(...);
+          - pattern-not-inside: '$V = $C ? $X.$M(...) : $OTHER;'
+          - pattern-not-inside: '$V = $C ? $OTHER : $X.$M(...);'
+          - pattern-not-inside: 'return $C ? $X.$M(...) : $OTHER;'
+          - pattern-not-inside: 'return $C ? $OTHER : $X.$M(...);'
+          - pattern-not-inside: $FN(..., $X.$M(...), ...)
+          - pattern-not-inside: $O.$FN(..., $X.$M(...), ...)
+          - pattern-not-inside: new $T(..., $X.$M(...), ...)
+      - patterns:
+          - pattern: $FN(..., $ARG, ...)
+          - metavariable-regex: &non-assert-fn
+              metavariable: $FN
+              regex: '^(?!(?:[Ee]xpect|[Aa]ssert|[Vv]erify|[Cc]heck|[Vv]alidate|[Ss]hould|[Ee]nsure)(?:$|[A-Z_0-9]))'
+          - metavariable-regex: &then-arg-regex
+              metavariable: $ARG
+              regex: '(?s)^(?:(?:(?!(?:[\w.]+\.)?(?:[Ee]xpect|[Aa]ssert|[Vv]erify|[Cc]heck|[Vv]alidate|[Ss]hould|[Ee]nsure)(?:$|[A-Z_0-9]))[\w.]+\s*\(.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\))?\s*\))|(?:.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\((?:[^()]|\([^()]*\))*\))?))\s*$'
+          - pattern-not-inside: $FN(..., $ARG, ...).$NEXT(...)
+          - pattern-not-inside: $V = $FN(..., $ARG, ...);
+          - pattern-not-inside: return $FN(..., $ARG, ...);
+          - pattern-not-inside: $OUTER(..., $FN(..., $ARG, ...), ...)
+          - pattern-not-inside: $OO.$OUTER(..., $FN(..., $ARG, ...), ...)
+          - pattern-not-inside: new $OT(..., $FN(..., $ARG, ...), ...)
+          - focus-metavariable: $ARG
+      - patterns:
+          - pattern: $O.$FN(..., $ARG, ...)
+          - metavariable-regex: *non-assert-fn
+          - metavariable-regex: *then-arg-regex
+          - pattern-not-inside: $O.$FN(..., $ARG, ...).$NEXT(...)
+          - pattern-not-inside: $V = $O.$FN(..., $ARG, ...);
+          - pattern-not-inside: return $O.$FN(..., $ARG, ...);
+          - pattern-not-inside: $OUTER(..., $O.$FN(..., $ARG, ...), ...)
+          - pattern-not-inside: $OO.$OUTER(..., $O.$FN(..., $ARG, ...), ...)
+          - pattern-not-inside: new $OT(..., $O.$FN(..., $ARG, ...), ...)
+          - focus-metavariable: $ARG
+      - patterns:
+          - pattern: new $T(..., $ARG, ...)
+          - metavariable-regex: *then-arg-regex
+          - pattern-not-inside: new $T(..., $ARG, ...).$NEXT(...)
+          - pattern-not-inside: $V = new $T(..., $ARG, ...);
+          - pattern-not-inside: return new $T(..., $ARG, ...);
+          - pattern-not-inside: $OUTER(..., new $T(..., $ARG, ...), ...)
+          - pattern-not-inside: $OO.$OUTER(..., new $T(..., $ARG, ...), ...)
+          - pattern-not-inside: new $OT(..., new $T(..., $ARG, ...), ...)
+          - focus-metavariable: $ARG
+
+  - id: ra-swallowed-assertion-error
+    languages: [java]
+    severity: ERROR
+    message: >-
+      단언 실패(AssertionError)를 catch해 테스트가 실패할 수 없습니다.
+    metadata: {gate: block, smell: E7, category: hidden-failure}
+    pattern-either:
+      - pattern: |
+          try { ... } catch (AssertionError $E) { ... }
+      - pattern: |
+          try { ... } catch (java.lang.AssertionError $E) { ... }
+      - pattern: |
+          try { ... } catch (AssertionFailedError $E) { ... }
+      - pattern: |
+          try { ... } catch (org.opentest4j.AssertionFailedError $E) { ... }
+      - pattern: |
+          try { ... } catch (junit.framework.AssertionFailedError $E) { ... }
+      # Semgrep cannot bind one type of a multi-catch, so multi-catch is matched as text.
+      - pattern-regex: 'catch\s*\(\s*(?:final\s+)?(?:[\w.]+\s*\|\s*)+(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\b|catch\s*\(\s*(?:final\s+)?(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\s*\|'
+
+  - id: ra-hardcoded-bearer-token
+    languages: [java]
+    severity: ERROR
+    message: >-
+      코드에 인증 토큰 리터럴이 있습니다. 환경 변수나 테스트 설정으로 옮기고, 이미 커밋된 토큰은 폐기하세요.
+    metadata: {gate: block, smell: S19, category: secret}
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $R.header("$NAME", "$TOKEN")
+              - pattern: $R.headers("$NAME", "$TOKEN", ...)
+          - metavariable-regex: {metavariable: $NAME, regex: '(?i)^(authorization|proxy-authorization)$'}
+          - metavariable-regex: {metavariable: $TOKEN, regex: '^(?i:bearer)\s+[A-Za-z0-9\-._~+/]{20,}=*$'}
+      - patterns:
+          - pattern: $R.oauth2("$TOKEN")
+          - metavariable-regex: {metavariable: $TOKEN, regex: '^.{20,}$'}
+      - patterns:
+          - pattern: '"$TOKEN"'
+          - metavariable-regex: {metavariable: $TOKEN, regex: '^(?i:bearer\s+)?eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$'}
+
+  # ---------------- warn ----------------
+  - id: ra-status-only
+    languages: [java]
+    severity: WARNING
+    message: >-
+      상태 코드만 확인하고 끝납니다. 본문의 핵심 필드 값과 Content-Type도 단언하세요
+      (204 No Content나 본문 없는 응답이면 무시해도 됩니다).
+    metadata: {gate: warn, smell: E1, category: weak-assertion}
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: $R.then().statusCode($S)
+              - pattern-not-inside: $R.then().statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.then().assertThat().statusCode($S)
+              - pattern-not-inside: $R.then().assertThat().statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.then().log().$LOG(...).statusCode($S)
+              - pattern-not-inside: $R.then().log().$LOG(...).statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.then().log().$LOG(...).assertThat().statusCode($S)
+              - pattern-not-inside: $R.then().log().$LOG(...).assertThat().statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.then().assertThat().log().$LOG(...).statusCode($S)
+              - pattern-not-inside: $R.then().assertThat().log().$LOG(...).statusCode($S).$NEXT(...)
+      - pattern-not-inside: $V = $E;
+      - pattern-not-inside: return $E;
+      # 204/205/304 have no body; loose matchers are ra-loose-status-code's job.
+      - metavariable-regex:
+          metavariable: $S
+          regex: '^(?!(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?(?:is|equalTo)\s*\(\s*)?(?:204|205|304|(?:[\w.]+\.)?(?:SC_NO_CONTENT|SC_RESET_CONTENT|SC_NOT_MODIFIED|NO_CONTENT|RESET_CONTENT|NOT_MODIFIED))\b)(?!(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?(?:lessThan|lessThanOrEqualTo|greaterThan|greaterThanOrEqualTo|anyOf|allOf|either|oneOf|isOneOf|in|isIn|not|both|anything)\s*\()'
+      # skip when the same method checks the response another way
+      - pattern-not-inside: |
+          $T $M(...) { ... assertThat($A, ...); ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... $X.assertThat($A, ...); ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... assertEquals(...); ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... $X.extract(); ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... $X.extract().$F(...); ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... $X.body(...); ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... $X.jsonPath(); ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... $X.as(...); ... }
+      # assert-helpers: semgrep_gate.py --assert-helpers inserts one exclusion per helper here
+      # (a method that checks a response it is given, found by restassured-index-*)
+
+  - id: ra-existence-only-body
+    languages: [java]
+    severity: WARNING
+    message: >-
+      값이 있는지만 확인합니다 (notNullValue, not(empty()), greaterThan(0) 등). 요청에 보낸 값이나 준비한 데이터와 같은지 단언하세요.
+    metadata: {gate: warn, smell: E2, category: weak-assertion}
+    patterns:
+      - pattern: $R.body($PATH, $M)
+      - metavariable-regex:
+          metavariable: $M
+          regex: '^(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?is\s*\(\s*)?(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?notNullValue\s*\(\s*\)|(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?not\s*\(\s*(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?(?:nullValue|emptyString|empty|emptyOrNullString|blankOrNullString)\s*\(\s*\)\s*\)|(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?greaterThan\s*\(\s*0\s*\))'
+
+  - id: ra-body-contains-string
+    languages: [java]
+    severity: WARNING
+    message: >-
+      응답 문자열 contains 단언입니다. JSONPath로 필드를 집어 값을 단언하세요.
+    metadata: {gate: warn, smell: E5, category: weak-assertion}
+    pattern-either:
+      - pattern: $R.asString().contains(...)
+      - pattern: assertThat($R.asString()).contains(...)
+      - patterns:
+          - pattern: $R.body($M)
+          - metavariable-regex:
+              metavariable: $M
+              regex: '^(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?containsString(?:IgnoringCase)?\s*\('
+
+  - id: ra-write-without-follow-up
+    languages: [java]
+    severity: INFO
+    message: >-
+      $VERB 요청 뒤에 상태 코드만 보고 끝납니다. 같은 테스트에서 GET 등으로 생성·변경·삭제가 실제로 반영됐는지 확인하세요.
+    metadata: {gate: warn, smell: E8, category: unverified-side-effect}
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: $R.$VERB(...).then().statusCode($S)
+              - pattern-not-inside: $R.$VERB(...).then().statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.$VERB(...).then().assertThat().statusCode($S)
+              - pattern-not-inside: $R.$VERB(...).then().assertThat().statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.$VERB(...).then().log().$LOG(...).statusCode($S)
+              - pattern-not-inside: $R.$VERB(...).then().log().$LOG(...).statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.$VERB(...).then().log().$LOG(...).assertThat().statusCode($S)
+              - pattern-not-inside: $R.$VERB(...).then().log().$LOG(...).assertThat().statusCode($S).$NEXT(...)
+          - patterns:
+              - pattern: $R.$VERB(...).then().assertThat().log().$LOG(...).statusCode($S)
+              - pattern-not-inside: $R.$VERB(...).then().assertThat().log().$LOG(...).statusCode($S).$NEXT(...)
+      - pattern-not-inside: $V = $E;
+      - pattern-not-inside: return $E;
+      - metavariable-regex: {metavariable: $VERB, regex: '^(post|put|patch|delete)$'}
+      - pattern-not-inside: |
+          $T $M(...) { ... $X.get(...); ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... $X.body(...); ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... $X.extract(); ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... $X.extract().$F(...); ... }
+      - pattern-not-inside: |
+          $T $M(...) { ... assertThat($A, ...); ... }
+
+  - id: ra-thread-sleep
+    languages: [java]
+    severity: WARNING
+    message: >-
+      고정 대기입니다. 비동기 결과는 Awaitility 같은 조건 대기와 상한 시간으로 기다리세요.
+    metadata: {gate: warn, smell: W13, category: flaky}
+    pattern-either:
+      - pattern: Thread.sleep(...)
+      - pattern: TimeUnit.$U.sleep(...)
+
+  - id: ra-response-time-assertion
+    languages: [java]
+    severity: INFO
+    message: >-
+      기능 테스트 안의 응답 시간 단언은 CI에서 흔들립니다. 성능 테스트로 옮기는 것을 검토하세요.
+    metadata: {gate: warn, smell: W14, category: flaky}
+    patterns:
+      - pattern: $R.time($M, ...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: '^(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?lessThan(?:OrEqualTo)?\s*\('
+
+  - id: ra-hardcoded-base-uri
+    languages: [java]
+    severity: WARNING
+    message: >-
+      대상 서버 주소가 코드에 박혀 있습니다. 시스템 프로퍼티나 환경 변수에서 읽어 공통 RequestSpecification에 넣으세요.
+    metadata: {gate: warn, smell: S21, category: environment}
+    patterns:
+      - pattern-either:
+          - pattern: $R.baseUri("$URL")
+          - pattern: RestAssured.baseURI = "$URL"
+          - pattern: $R.setBaseUri("$URL")
+          - pattern: $R.get("$URL", ...)
+          - pattern: $R.post("$URL", ...)
+          - pattern: $R.put("$URL", ...)
+          - pattern: $R.patch("$URL", ...)
+          - pattern: $R.delete("$URL", ...)
+      - metavariable-regex: {metavariable: $URL, regex: '^https?://'}
+
+  - id: ra-hardcoded-credentials
+    languages: [java]
+    severity: WARNING
+    message: >-
+      아이디·비밀번호 리터럴입니다. 테스트 전용 계정이어도 설정이나 비밀 저장소에서 읽으세요.
+    metadata: {gate: warn, smell: S19, category: secret}
+    pattern-either:
+      - pattern: $R.basic("$U", "$P")
+      - pattern: $R.preemptive().basic("$U", "$P")
+      - pattern: $R.digest("$U", "$P")
+      - pattern: $R.form("$U", "$P", ...)
+
+  - id: ra-log-all
+    languages: [java]
+    severity: WARNING
+    message: >-
+      log().all()은 토큰과 개인정보를 CI 로그에 남깁니다. log().ifValidationFails()를 쓰세요.
+    metadata: {gate: warn, smell: S20, category: secret}
+    pattern-either:
+      - pattern: $R.log().all()
+      - pattern: $R.log().all(true)
+      - pattern: $R.log().headers()
+
+  - id: ra-relaxed-https
+    languages: [java]
+    severity: WARNING
+    message: >-
+      HTTPS 인증서 검증을 끕니다. 로컬 자체 서명 인증서 전용인지 확인하세요.
+    metadata: {gate: warn, smell: S22, category: environment}
+    pattern: $R.relaxedHTTPSValidation(...)
+
+  - id: ra-no-error-case-in-class
+    languages: [java]
+    severity: INFO
+    message: >-
+      이 테스트 클래스($C)에는 4xx 오류 응답을 확인하는 테스트가 하나도 없습니다.
+      명세에 있는 400·401·403·404·409·422 중 빠진 경우를 검토하세요.
+      (다른 클래스에 오류 테스트가 있다면 무시해도 됩니다. Semgrep 무료판은 파일 하나만 봅니다.)
+    metadata: {gate: warn, smell: W15, category: missing-negative-case}
+    patterns:
+      - pattern: |
+          class $C { ... }
+      # whole file, only when it asserts status codes at all
+      - pattern-regex: '(?s)\A(?=.*\.statusCode\s*\().*\z'
+      - pattern-not-regex: '\.statusCode\s*\(\s*(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?(?:is|equalTo|anyOf|either|oneOf|isOneOf)\s*\(\s*)*(?:4\d\d|(?:[\w.]+\.)?(?:SC_(?:BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|METHOD_NOT_ALLOWED|NOT_ACCEPTABLE|REQUEST_TIMEOUT|CONFLICT|GONE|PRECONDITION_FAILED|REQUEST_TOO_LONG|UNSUPPORTED_MEDIA_TYPE|UNPROCESSABLE_ENTITY|LOCKED|TOO_MANY_REQUESTS)|BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|METHOD_NOT_ALLOWED|NOT_ACCEPTABLE|REQUEST_TIMEOUT|CONFLICT|GONE|PRECONDITION_FAILED|PAYLOAD_TOO_LARGE|UNSUPPORTED_MEDIA_TYPE|UNPROCESSABLE_ENTITY|LOCKED|TOO_MANY_REQUESTS))'
+      - focus-metavariable: $C

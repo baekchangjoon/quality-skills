@@ -1,0 +1,93 @@
+name: REST Assured Semgrep Gate
+description: Run REST Assured Semgrep rules on Java API tests
+
+inputs:
+  base-ref:
+    description: Git base ref for diff (default origin/<base_ref>, ignored when all=true)
+    default: ''
+  scope:
+    description: lines (PR added lines only) or files (whole changed files)
+    default: lines
+  error-level:
+    description: warn (block + warn) or error (block/error only)
+    default: warn
+  exclude-rules:
+    description: Comma-separated rule ids to skip (e.g. ra-no-error-case-in-class)
+    default: ''
+  all:
+    description: Set true to scan every tracked REST Assured file instead of PR diff
+    default: 'false'
+  targets:
+    description: Optional extra target paths file (from restassured-index-*)
+    default: ''
+  assert-helpers:
+    description: Optional assertion helper names file (from restassured-index-*)
+    default: ''
+  semgrep-version:
+    description: Semgrep version to install
+    default: '1.189.0'
+  python-version:
+    description: Python version
+    default: '3.12'
+  pip-index-url:
+    description: Optional internal PyPI mirror URL (leave empty for public PyPI)
+    default: ''
+  sarif-file:
+    description: Path to write SARIF output (empty to disable)
+    default: semgrep.sarif
+
+outputs:
+  sarif-file:
+    description: Path to generated SARIF file
+    value: ${{ inputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Semgrep
+      shell: bash
+      env:
+        SEMGREP_VERSION: ${{ inputs.semgrep-version }}
+        PIP_INDEX_URL: ${{ inputs.pip-index-url }}
+      run: |
+        pip_args=(--disable-pip-version-check)
+        if [ -n "$PIP_INDEX_URL" ]; then
+          pip_args+=(--index-url "$PIP_INDEX_URL")
+        fi
+        python -m pip install "${pip_args[@]}" "semgrep==${SEMGREP_VERSION}"
+
+    - name: Run REST Assured Semgrep gate
+      shell: bash
+      env:
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_SCOPE: ${{ inputs.scope }}
+        INPUT_ERROR_LEVEL: ${{ inputs.error-level }}
+        INPUT_EXCLUDE_RULES: ${{ inputs.exclude-rules }}
+        INPUT_ALL: ${{ inputs.all }}
+        INPUT_TARGETS: ${{ inputs.targets }}
+        INPUT_ASSERT_HELPERS: ${{ inputs.assert-helpers }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        args=(
+          --scope "$INPUT_SCOPE"
+          --error-level "$INPUT_ERROR_LEVEL"
+          --exclude-rule "$INPUT_EXCLUDE_RULES"
+          --format github
+        )
+        if [ "$INPUT_ALL" = "true" ]; then
+          args+=(--all)
+        else
+          base="$INPUT_BASE_REF"
+          [ -n "$base" ] || base="origin/${GITHUB_BASE_REF:-main}"
+          args+=(--base "$base")
+        fi
+        [ -n "$INPUT_TARGETS" ] && args+=(--targets "$INPUT_TARGETS")
+        [ -n "$INPUT_ASSERT_HELPERS" ] && args+=(--assert-helpers "$INPUT_ASSERT_HELPERS")
+        [ -n "$INPUT_SARIF_FILE" ] && args+=(--sarif "$INPUT_SARIF_FILE")
+
+        python "$ACTION_PATH/scripts/semgrep_gate.py" "${args[@]}"
