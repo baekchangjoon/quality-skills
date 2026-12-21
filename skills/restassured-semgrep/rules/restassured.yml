@@ -15,7 +15,7 @@ rules:
       - pattern: $R.statusCode($S)
       - metavariable-regex:
           metavariable: $S
-          regex: '^(?:(?:[\w.]+\.(?:<[^>]+>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<[^>]+>)?)?(?:lessThan|lessThanOrEqualTo|greaterThan|greaterThanOrEqualTo|anyOf|allOf|either|oneOf|isOneOf|in|isIn|not|both|anything)\s*\('
+          regex: '^(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?(?:lessThan|lessThanOrEqualTo|greaterThan|greaterThanOrEqualTo|anyOf|allOf|either|oneOf|isOneOf|in|isIn|not|both|anything)\s*\('
 
   - id: ra-then-without-assertion
     languages: [java]
@@ -23,204 +23,78 @@ rules:
     message: >-
       then() 뒤에 단언이 없습니다. 응답을 받기만 하고 아무것도 확인하지 않습니다.
     metadata: {gate: block, smell: E4, category: no-assertion}
-    # A statement pattern in Semgrep also matches nested sub-expressions, so each
-    # variant excludes cases where the ValidatableResponse is chained, assigned,
-    # returned, or passed to an assertion helper / chained wrapper. Non-asserting
-    # calls or constructors whose return value is discarded (e.g. println, add,
-    # bare identity wrapper) are still flagged.
+    # A statement pattern in Semgrep also matches nested sub-expressions, so the
+    # standalone branch unifies all 5 .then() forms on $X.$M(...) and applies the
+    # exclusion list once. The call/constructor branches still flag non-asserting
+    # consumers whose return value is discarded (including 1-level wrappers like
+    # println(window(...then()))).
     pattern-either:
       - patterns:
-          - pattern: $R.then()
-          - pattern-not-inside: $R.then().$NEXT(...)
-          - pattern-not-inside: $V = $R.then();
-          - pattern-not-inside: return $R.then();
-          - pattern-not-inside: '$V = $C ? $R.then() : $OTHER;'
-          - pattern-not-inside: '$V = $C ? $OTHER : $R.then();'
-          - pattern-not-inside: 'return $C ? $R.then() : $OTHER;'
-          - pattern-not-inside: 'return $C ? $OTHER : $R.then();'
-          - pattern-not-inside: $FN(..., $R.then(), ...)
-          - pattern-not-inside: $O.$FN(..., $R.then(), ...)
-          - pattern-not-inside: new $T(..., $R.then(), ...)
+          - pattern: $X.$M(...)
+          - pattern-either:
+              - pattern: $X.then()
+              - patterns:
+                  - pattern: $X.assertThat()
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: '(?s)^.*\.then\s*\(\s*\)(?:\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?\s*$'
+              - patterns:
+                  - pattern: $X.$M(...)
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: '(?s)^.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\))?\s*\.\s*log\s*\(\s*\)\s*$'
+          - pattern-not-inside: $X.$M(...).$NEXT(...)
+          - pattern-not-inside: $V = $X.$M(...);
+          - pattern-not-inside: return $X.$M(...);
+          - pattern-not-inside: '$V = $C ? $X.$M(...) : $OTHER;'
+          - pattern-not-inside: '$V = $C ? $OTHER : $X.$M(...);'
+          - pattern-not-inside: 'return $C ? $X.$M(...) : $OTHER;'
+          - pattern-not-inside: 'return $C ? $OTHER : $X.$M(...);'
+          - pattern-not-inside: $FN(..., $X.$M(...), ...)
+          - pattern-not-inside: $O.$FN(..., $X.$M(...), ...)
+          - pattern-not-inside: new $T(..., $X.$M(...), ...)
       - patterns:
-          - pattern: $R.then().assertThat()
-          - pattern-not-inside: $R.then().assertThat().$NEXT(...)
-          - pattern-not-inside: $V = $R.then().assertThat();
-          - pattern-not-inside: return $R.then().assertThat();
-          - pattern-not-inside: '$V = $C ? $R.then().assertThat() : $OTHER;'
-          - pattern-not-inside: '$V = $C ? $OTHER : $R.then().assertThat();'
-          - pattern-not-inside: 'return $C ? $R.then().assertThat() : $OTHER;'
-          - pattern-not-inside: 'return $C ? $OTHER : $R.then().assertThat();'
-          - pattern-not-inside: $FN(..., $R.then().assertThat(), ...)
-          - pattern-not-inside: $O.$FN(..., $R.then().assertThat(), ...)
-          - pattern-not-inside: new $T(..., $R.then().assertThat(), ...)
-      - patterns:
-          - pattern: $R.then().log().$LOG(...)
-          - pattern-not-inside: $R.then().log().$LOG(...).$NEXT(...)
-          - pattern-not-inside: $V = $R.then().log().$LOG(...);
-          - pattern-not-inside: return $R.then().log().$LOG(...);
-          - pattern-not-inside: '$V = $C ? $R.then().log().$LOG(...) : $OTHER;'
-          - pattern-not-inside: '$V = $C ? $OTHER : $R.then().log().$LOG(...);'
-          - pattern-not-inside: 'return $C ? $R.then().log().$LOG(...) : $OTHER;'
-          - pattern-not-inside: 'return $C ? $OTHER : $R.then().log().$LOG(...);'
-          - pattern-not-inside: $FN(..., $R.then().log().$LOG(...), ...)
-          - pattern-not-inside: $O.$FN(..., $R.then().log().$LOG(...), ...)
-          - pattern-not-inside: new $T(..., $R.then().log().$LOG(...), ...)
-      - patterns:
-          - pattern: $R.then().log().$LOG(...).assertThat()
-          - pattern-not-inside: $R.then().log().$LOG(...).assertThat().$NEXT(...)
-          - pattern-not-inside: $V = $R.then().log().$LOG(...).assertThat();
-          - pattern-not-inside: return $R.then().log().$LOG(...).assertThat();
-          - pattern-not-inside: '$V = $C ? $R.then().log().$LOG(...).assertThat() : $OTHER;'
-          - pattern-not-inside: '$V = $C ? $OTHER : $R.then().log().$LOG(...).assertThat();'
-          - pattern-not-inside: 'return $C ? $R.then().log().$LOG(...).assertThat() : $OTHER;'
-          - pattern-not-inside: 'return $C ? $OTHER : $R.then().log().$LOG(...).assertThat();'
-          - pattern-not-inside: $FN(..., $R.then().log().$LOG(...).assertThat(), ...)
-          - pattern-not-inside: $O.$FN(..., $R.then().log().$LOG(...).assertThat(), ...)
-          - pattern-not-inside: new $T(..., $R.then().log().$LOG(...).assertThat(), ...)
-      - patterns:
-          - pattern: $R.then().assertThat().log().$LOG(...)
-          - pattern-not-inside: $R.then().assertThat().log().$LOG(...).$NEXT(...)
-          - pattern-not-inside: $V = $R.then().assertThat().log().$LOG(...);
-          - pattern-not-inside: return $R.then().assertThat().log().$LOG(...);
-          - pattern-not-inside: '$V = $C ? $R.then().assertThat().log().$LOG(...) : $OTHER;'
-          - pattern-not-inside: '$V = $C ? $OTHER : $R.then().assertThat().log().$LOG(...);'
-          - pattern-not-inside: 'return $C ? $R.then().assertThat().log().$LOG(...) : $OTHER;'
-          - pattern-not-inside: 'return $C ? $OTHER : $R.then().assertThat().log().$LOG(...);'
-          - pattern-not-inside: $FN(..., $R.then().assertThat().log().$LOG(...), ...)
-          - pattern-not-inside: $O.$FN(..., $R.then().assertThat().log().$LOG(...), ...)
-          - pattern-not-inside: new $T(..., $R.then().assertThat().log().$LOG(...), ...)
-      - patterns:
-          - pattern: $FN(..., $THEN, ...)
+          - pattern: $FN(..., $ARG, ...)
           - metavariable-regex:
               metavariable: $FN
               regex: '^(?!(?i)(?:expect|assert|verify|check|validate|should|ensure))'
-          - metavariable-pattern:
-              metavariable: $THEN
-              pattern-either:
-                - patterns:
-                    - pattern: $R.then()
-                    - pattern-not-inside: $R.then().$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then(), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then(), ...)
-                    - pattern-not-inside: new $IT(..., $R.then(), ...)
-                - patterns:
-                    - pattern: $R.then().assertThat()
-                    - pattern-not-inside: $R.then().assertThat().$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().assertThat(), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().assertThat(), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().assertThat(), ...)
-                - patterns:
-                    - pattern: $R.then().log().$LOG(...)
-                    - pattern-not-inside: $R.then().log().$LOG(...).$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().log().$LOG(...), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().log().$LOG(...), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().log().$LOG(...), ...)
-                - patterns:
-                    - pattern: $R.then().log().$LOG(...).assertThat()
-                    - pattern-not-inside: $R.then().log().$LOG(...).assertThat().$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().log().$LOG(...).assertThat(), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().log().$LOG(...).assertThat(), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().log().$LOG(...).assertThat(), ...)
-                - patterns:
-                    - pattern: $R.then().assertThat().log().$LOG(...)
-                    - pattern-not-inside: $R.then().assertThat().log().$LOG(...).$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().assertThat().log().$LOG(...), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().assertThat().log().$LOG(...), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().assertThat().log().$LOG(...), ...)
-          - pattern-not-inside: $FN(..., $THEN, ...).$NEXT(...)
-          - pattern-not-inside: $V = $FN(..., $THEN, ...);
-          - pattern-not-inside: return $FN(..., $THEN, ...);
-          - pattern-not-inside: $OUTER(..., $FN(..., $THEN, ...), ...)
-          - pattern-not-inside: $OO.$OUTER(..., $FN(..., $THEN, ...), ...)
-          - pattern-not-inside: new $OT(..., $FN(..., $THEN, ...), ...)
-          - focus-metavariable: $THEN
+          - metavariable-regex:
+              metavariable: $ARG
+              regex: '(?s)^(?:(?:(?!(?:[\w.]+\.)?(?i)(?:expect|assert|verify|check|validate|should|ensure))[\w.]+\s*\(.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?\s*\))|(?:.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?))\s*$'
+          - pattern-not-inside: $FN(..., $ARG, ...).$NEXT(...)
+          - pattern-not-inside: $V = $FN(..., $ARG, ...);
+          - pattern-not-inside: return $FN(..., $ARG, ...);
+          - pattern-not-inside: $OUTER(..., $FN(..., $ARG, ...), ...)
+          - pattern-not-inside: $OO.$OUTER(..., $FN(..., $ARG, ...), ...)
+          - pattern-not-inside: new $OT(..., $FN(..., $ARG, ...), ...)
+          - focus-metavariable: $ARG
       - patterns:
-          - pattern: $O.$FN(..., $THEN, ...)
+          - pattern: $O.$FN(..., $ARG, ...)
           - metavariable-regex:
               metavariable: $FN
               regex: '^(?!(?i)(?:expect|assert|verify|check|validate|should|ensure))'
-          - metavariable-pattern:
-              metavariable: $THEN
-              pattern-either:
-                - patterns:
-                    - pattern: $R.then()
-                    - pattern-not-inside: $R.then().$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then(), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then(), ...)
-                    - pattern-not-inside: new $IT(..., $R.then(), ...)
-                - patterns:
-                    - pattern: $R.then().assertThat()
-                    - pattern-not-inside: $R.then().assertThat().$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().assertThat(), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().assertThat(), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().assertThat(), ...)
-                - patterns:
-                    - pattern: $R.then().log().$LOG(...)
-                    - pattern-not-inside: $R.then().log().$LOG(...).$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().log().$LOG(...), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().log().$LOG(...), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().log().$LOG(...), ...)
-                - patterns:
-                    - pattern: $R.then().log().$LOG(...).assertThat()
-                    - pattern-not-inside: $R.then().log().$LOG(...).assertThat().$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().log().$LOG(...).assertThat(), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().log().$LOG(...).assertThat(), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().log().$LOG(...).assertThat(), ...)
-                - patterns:
-                    - pattern: $R.then().assertThat().log().$LOG(...)
-                    - pattern-not-inside: $R.then().assertThat().log().$LOG(...).$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().assertThat().log().$LOG(...), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().assertThat().log().$LOG(...), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().assertThat().log().$LOG(...), ...)
-          - pattern-not-inside: $O.$FN(..., $THEN, ...).$NEXT(...)
-          - pattern-not-inside: $V = $O.$FN(..., $THEN, ...);
-          - pattern-not-inside: return $O.$FN(..., $THEN, ...);
-          - pattern-not-inside: $OUTER(..., $O.$FN(..., $THEN, ...), ...)
-          - pattern-not-inside: $OO.$OUTER(..., $O.$FN(..., $THEN, ...), ...)
-          - pattern-not-inside: new $OT(..., $O.$FN(..., $THEN, ...), ...)
-          - focus-metavariable: $THEN
+          - metavariable-regex:
+              metavariable: $ARG
+              regex: '(?s)^(?:(?:(?!(?:[\w.]+\.)?(?i)(?:expect|assert|verify|check|validate|should|ensure))[\w.]+\s*\(.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?\s*\))|(?:.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?))\s*$'
+          - pattern-not-inside: $O.$FN(..., $ARG, ...).$NEXT(...)
+          - pattern-not-inside: $V = $O.$FN(..., $ARG, ...);
+          - pattern-not-inside: return $O.$FN(..., $ARG, ...);
+          - pattern-not-inside: $OUTER(..., $O.$FN(..., $ARG, ...), ...)
+          - pattern-not-inside: $OO.$OUTER(..., $O.$FN(..., $ARG, ...), ...)
+          - pattern-not-inside: new $OT(..., $O.$FN(..., $ARG, ...), ...)
+          - focus-metavariable: $ARG
       - patterns:
-          - pattern: new $T(..., $THEN, ...)
-          - metavariable-pattern:
-              metavariable: $THEN
-              pattern-either:
-                - patterns:
-                    - pattern: $R.then()
-                    - pattern-not-inside: $R.then().$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then(), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then(), ...)
-                    - pattern-not-inside: new $IT(..., $R.then(), ...)
-                - patterns:
-                    - pattern: $R.then().assertThat()
-                    - pattern-not-inside: $R.then().assertThat().$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().assertThat(), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().assertThat(), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().assertThat(), ...)
-                - patterns:
-                    - pattern: $R.then().log().$LOG(...)
-                    - pattern-not-inside: $R.then().log().$LOG(...).$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().log().$LOG(...), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().log().$LOG(...), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().log().$LOG(...), ...)
-                - patterns:
-                    - pattern: $R.then().log().$LOG(...).assertThat()
-                    - pattern-not-inside: $R.then().log().$LOG(...).assertThat().$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().log().$LOG(...).assertThat(), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().log().$LOG(...).assertThat(), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().log().$LOG(...).assertThat(), ...)
-                - patterns:
-                    - pattern: $R.then().assertThat().log().$LOG(...)
-                    - pattern-not-inside: $R.then().assertThat().log().$LOG(...).$NEXT(...)
-                    - pattern-not-inside: $INNER(..., $R.then().assertThat().log().$LOG(...), ...)
-                    - pattern-not-inside: $IO.$INNER(..., $R.then().assertThat().log().$LOG(...), ...)
-                    - pattern-not-inside: new $IT(..., $R.then().assertThat().log().$LOG(...), ...)
-          - pattern-not-inside: new $T(..., $THEN, ...).$NEXT(...)
-          - pattern-not-inside: $V = new $T(..., $THEN, ...);
-          - pattern-not-inside: return new $T(..., $THEN, ...);
-          - pattern-not-inside: $OUTER(..., new $T(..., $THEN, ...), ...)
-          - pattern-not-inside: $OO.$OUTER(..., new $T(..., $THEN, ...), ...)
-          - pattern-not-inside: new $OT(..., new $T(..., $THEN, ...), ...)
-          - focus-metavariable: $THEN
+          - pattern: new $T(..., $ARG, ...)
+          - metavariable-regex:
+              metavariable: $ARG
+              regex: '(?s)^(?:(?:(?!(?:[\w.]+\.)?(?i)(?:expect|assert|verify|check|validate|should|ensure))[\w.]+\s*\(.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?\s*\))|(?:.*\.then\s*\(\s*\)(?:\s*\.\s*assertThat\s*\(\s*\)|\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\)(?:\s*\.\s*assertThat\s*\(\s*\))?|\s*\.\s*assertThat\s*\(\s*\)\s*\.\s*log\s*\(\s*\)\s*\.\s*\w+\s*\([^()]*\))?))\s*$'
+          - pattern-not-inside: new $T(..., $ARG, ...).$NEXT(...)
+          - pattern-not-inside: $V = new $T(..., $ARG, ...);
+          - pattern-not-inside: return new $T(..., $ARG, ...);
+          - pattern-not-inside: $OUTER(..., new $T(..., $ARG, ...), ...)
+          - pattern-not-inside: $OO.$OUTER(..., new $T(..., $ARG, ...), ...)
+          - pattern-not-inside: new $OT(..., new $T(..., $ARG, ...), ...)
+          - focus-metavariable: $ARG
 
   - id: ra-swallowed-assertion-error
     languages: [java]
@@ -292,7 +166,7 @@ rules:
       # 204/205/304 have no body; loose matchers are ra-loose-status-code's job.
       - metavariable-regex:
           metavariable: $S
-          regex: '^(?!(?:(?:[\w.]+\.(?:<[^>]+>)?)?(?:is|equalTo)\s*\(\s*)?(?:204|205|304|(?:[\w.]+\.)?(?:SC_NO_CONTENT|SC_RESET_CONTENT|SC_NOT_MODIFIED|NO_CONTENT|RESET_CONTENT|NOT_MODIFIED))\b)(?!(?:(?:[\w.]+\.(?:<[^>]+>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<[^>]+>)?)?(?:lessThan|lessThanOrEqualTo|greaterThan|greaterThanOrEqualTo|anyOf|allOf|either|oneOf|isOneOf|in|isIn|not|both|anything)\s*\()'
+          regex: '^(?!(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?(?:is|equalTo)\s*\(\s*)?(?:204|205|304|(?:[\w.]+\.)?(?:SC_NO_CONTENT|SC_RESET_CONTENT|SC_NOT_MODIFIED|NO_CONTENT|RESET_CONTENT|NOT_MODIFIED))\b)(?!(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?(?:lessThan|lessThanOrEqualTo|greaterThan|greaterThanOrEqualTo|anyOf|allOf|either|oneOf|isOneOf|in|isIn|not|both|anything)\s*\()'
       # skip when the same method checks the response another way
       - pattern-not-inside: |
           $T $M(...) { ... assertThat($A, ...); ... }
@@ -323,7 +197,7 @@ rules:
       - pattern: $R.body($PATH, $M)
       - metavariable-regex:
           metavariable: $M
-          regex: '^(?:(?:[\w.]+\.(?:<[^>]+>)?)?is\s*\(\s*)?(?:(?:[\w.]+\.(?:<[^>]+>)?)?notNullValue\s*\(\s*\)|(?:[\w.]+\.(?:<[^>]+>)?)?not\s*\(\s*(?:[\w.]+\.(?:<[^>]+>)?)?(?:nullValue|emptyString|empty|emptyOrNullString|blankOrNullString)\s*\(\s*\)\s*\)|(?:[\w.]+\.(?:<[^>]+>)?)?greaterThan\s*\(\s*0\s*\))'
+          regex: '^(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?is\s*\(\s*)?(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?notNullValue\s*\(\s*\)|(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?not\s*\(\s*(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?(?:nullValue|emptyString|empty|emptyOrNullString|blankOrNullString)\s*\(\s*\)\s*\)|(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?greaterThan\s*\(\s*0\s*\))'
 
   - id: ra-body-contains-string
     languages: [java]
@@ -338,7 +212,7 @@ rules:
           - pattern: $R.body($M)
           - metavariable-regex:
               metavariable: $M
-              regex: '^(?:(?:[\w.]+\.(?:<[^>]+>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<[^>]+>)?)?containsString(?:IgnoringCase)?\s*\('
+              regex: '^(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?containsString(?:IgnoringCase)?\s*\('
 
   - id: ra-write-without-follow-up
     languages: [java]
@@ -397,7 +271,7 @@ rules:
       - pattern: $R.time($M, ...)
       - metavariable-regex:
           metavariable: $M
-          regex: '^(?:(?:[\w.]+\.(?:<[^>]+>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<[^>]+>)?)?lessThan(?:OrEqualTo)?\s*\('
+          regex: '^(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?is\s*\(\s*)?(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?lessThan(?:OrEqualTo)?\s*\('
 
   - id: ra-hardcoded-base-uri
     languages: [java]
@@ -461,5 +335,5 @@ rules:
           class $C { ... }
       # whole file, only when it asserts status codes at all
       - pattern-regex: '(?s)\A(?=.*\.statusCode\s*\().*\z'
-      - pattern-not-regex: '\.statusCode\s*\(\s*(?:(?:[\w.]+\.(?:<[^>]+>)?)?(?:is|equalTo|anyOf|either|oneOf|isOneOf)\s*\(\s*)*(?:4\d\d|(?:[\w.]+\.)?(?:SC_(?:BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|METHOD_NOT_ALLOWED|NOT_ACCEPTABLE|REQUEST_TIMEOUT|CONFLICT|GONE|PRECONDITION_FAILED|REQUEST_TOO_LONG|UNSUPPORTED_MEDIA_TYPE|UNPROCESSABLE_ENTITY|LOCKED|TOO_MANY_REQUESTS)|BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|METHOD_NOT_ALLOWED|NOT_ACCEPTABLE|REQUEST_TIMEOUT|CONFLICT|GONE|PRECONDITION_FAILED|PAYLOAD_TOO_LARGE|UNSUPPORTED_MEDIA_TYPE|UNPROCESSABLE_ENTITY|LOCKED|TOO_MANY_REQUESTS))'
+      - pattern-not-regex: '\.statusCode\s*\(\s*(?:(?:[\w.]+\.(?:<(?:[^<>]|<[^<>]*>)*>)?)?(?:is|equalTo|anyOf|either|oneOf|isOneOf)\s*\(\s*)*(?:4\d\d|(?:[\w.]+\.)?(?:SC_(?:BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|METHOD_NOT_ALLOWED|NOT_ACCEPTABLE|REQUEST_TIMEOUT|CONFLICT|GONE|PRECONDITION_FAILED|REQUEST_TOO_LONG|UNSUPPORTED_MEDIA_TYPE|UNPROCESSABLE_ENTITY|LOCKED|TOO_MANY_REQUESTS)|BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|METHOD_NOT_ALLOWED|NOT_ACCEPTABLE|REQUEST_TIMEOUT|CONFLICT|GONE|PRECONDITION_FAILED|PAYLOAD_TOO_LARGE|UNSUPPORTED_MEDIA_TYPE|UNPROCESSABLE_ENTITY|LOCKED|TOO_MANY_REQUESTS))'
       - focus-metavariable: $C
