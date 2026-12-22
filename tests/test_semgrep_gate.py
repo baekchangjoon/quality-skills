@@ -11,7 +11,9 @@ import os
 import re
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "skills", "restassured-semgrep", "scripts")
@@ -263,6 +265,41 @@ class TestClassifyAssertionCatch(unittest.TestCase):
                 "try { a(); } catch (AssertionFailedError e) { throw e; } catch (AssertionError e) { throw e; }",
                 "try", 1, "unconditional",
             ),
+            (
+                "finally with unconditional return swallows rethrow",
+                "try { a(); } catch (AssertionError e) { throw e; } finally { return; }",
+                "try", 1, "swallowed",
+            ),
+            (
+                "finally with unconditional break swallows rethrow",
+                "try { a(); } catch (AssertionError e) { throw e; } finally { break; }",
+                "try", 1, "swallowed",
+            ),
+            (
+                "finally with conditional return downgrades to conditional",
+                "try { a(); } catch (AssertionError e) { throw e; } finally { if (flag) return; }",
+                "try", 1, "conditional",
+            ),
+            (
+                "finally with harmless cleanup preserves unconditional",
+                "try { a(); } catch (AssertionError e) { throw e; } finally { cleanup(); }",
+                "try", 1, "unconditional",
+            ),
+            (
+                "finally with lambda return preserves unconditional",
+                "try { a(); } catch (AssertionError e) { throw e; } finally { xs.forEach(x -> { return; }); }",
+                "try", 1, "unconditional",
+            ),
+            (
+                "multi-catch with trailing finally return swallows rethrow",
+                "try { a(); } catch (RuntimeException | AssertionError e) { throw e; } finally { return; }",
+                "catch", 1, "swallowed",
+            ),
+            (
+                "multi-catch with sibling catch then finally return swallows rethrow",
+                "try { a(); } catch (IllegalStateException | AssertionError e) { throw e; } catch (Error err) { throw err; } finally { return; }",
+                "catch", 1, "swallowed",
+            ),
         ]
         for name, src, needle, occ, expected in cases:
             raw = src.encode("utf-8")
@@ -342,12 +379,18 @@ class TestRestassuredJavaSwallowCases(unittest.TestCase):
         with open(RULES_JAVA, "rb") as handle:
             raw = handle.read()
         text = raw.decode("utf-8")
-        cls_match = re.search(r"class SwallowTest \{.*?\n\}\n", text, re.DOTALL)
+        cls_match = re.search(r"class SwallowTest \{.*?\r?\n\}\r?\n", text, re.DOTALL)
         self.assertIsNotNone(cls_match, "SwallowTest class not found in restassured.java")
         cls_start = cls_match.start()
         cls_text = cls_match.group(0)
 
-        method_re = re.compile(r"@Test\s+void\s+(\w+)\s*\([^)]*\)(?:\s+throws\s+[^{]+)?\s*\{")
+        method_re = re.compile(
+            r"@(?:Test|ParameterizedTest|RepeatedTest)\b[^{]*?"
+            r"(?:(?:public|protected|private|static|final)\s+)*void\s+(\w+)\s*\([^)]*\)"
+            r"(?:\s+throws\s+[^{]+)?\s*\{",
+            re.DOTALL,
+        )
+        ann_re = re.compile(r"//\s*(ruleid|ok):\s*([^\r\n]+)\r?\n([^\r\n]+)")
         matches = list(method_re.finditer(cls_text))
         discovered = {}
         for idx, m in enumerate(matches):
@@ -356,16 +399,21 @@ class TestRestassuredJavaSwallowCases(unittest.TestCase):
             body = cls_text[m.start():end]
             if "AssertionError" not in body and "AssertionFailedError" not in body:
                 continue
-            ann = re.search(r"//\s*(?:ruleid|ok):[^\n]*\n([^\n]+)", body)
-            self.assertIsNotNone(ann, f"missing ruleid/ok annotation in SwallowTest.{name}")
-            target_line_text = ann.group(1)
-            kw = re.search(r"\b(try|catch)\b", target_line_text)
-            self.assertIsNotNone(kw, f"expected try/catch after annotation in SwallowTest.{name}")
-            char_pos = cls_start + m.start() + ann.start(1) + kw.start(1)
-            byte_pos = len(text[:char_pos].encode("utf-8"))
-            line = raw.count(b"\n", 0, byte_pos) + 1
-            col = byte_pos - raw.rfind(b"\n", 0, byte_pos)
-            discovered[name] = (line, col, byte_pos)
+            anns = list(ann_re.finditer(body))
+            self.assertTrue(anns, f"missing ruleid/ok annotation in SwallowTest.{name}")
+            entries = []
+            for ann in anns:
+                directive = ann.group(1)
+                rule_list = [r.strip() for r in ann.group(2).split(",")]
+                target_line_text = ann.group(3)
+                kw = re.search(r"\b(try|catch)\b", target_line_text)
+                self.assertIsNotNone(kw, f"expected try/catch after annotation in SwallowTest.{name}")
+                char_pos = cls_start + m.start() + ann.start(3) + kw.start(1)
+                byte_pos = len(text[:char_pos].encode("utf-8"))
+                line = raw.count(b"\n", 0, byte_pos) + 1
+                col = byte_pos - raw.rfind(b"\n", 0, byte_pos)
+                entries.append((directive, rule_list, line, col, byte_pos))
+            discovered[name] = entries
 
         self.assertEqual(
             set(discovered.keys()),
@@ -373,17 +421,30 @@ class TestRestassuredJavaSwallowCases(unittest.TestCase):
             "SwallowTest AssertionError methods drifted from TestRestassuredJavaSwallowCases.EXPECTED",
         )
         for name, expected in self.EXPECTED.items():
-            line, col, offset = discovered[name]
-            with self.subTest(method=name, mode="line+col"):
+            for ann_idx, (directive, rule_list, line, col, offset) in enumerate(discovered[name]):
+                if directive == "ok":
+                    expected_from_ann = "unconditional"
+                elif semgrep_gate.SWALLOWED_ASSERT_RULE in rule_list:
+                    expected_from_ann = "swallowed"
+                elif semgrep_gate.CONDITIONAL_RETHROW_RULE in rule_list:
+                    expected_from_ann = "conditional"
+                else:
+                    self.fail(f"unexpected annotation {directive}: {rule_list} in SwallowTest.{name}")
                 self.assertEqual(
-                    semgrep_gate.classify_assertion_catch(raw, line, start_col=col),
+                    expected_from_ann,
                     expected,
+                    f"annotation in SwallowTest.{name} disagrees with EXPECTED",
                 )
-            with self.subTest(method=name, mode="offset"):
-                self.assertEqual(
-                    semgrep_gate.classify_assertion_catch(raw, line, start_col=col, start_offset=offset),
-                    expected,
-                )
+                with self.subTest(method=name, ann=ann_idx, mode="line+col"):
+                    self.assertEqual(
+                        semgrep_gate.classify_assertion_catch(raw, line, start_col=col),
+                        expected,
+                    )
+                with self.subTest(method=name, ann=ann_idx, mode="offset"):
+                    self.assertEqual(
+                        semgrep_gate.classify_assertion_catch(raw, line, start_col=col, start_offset=offset),
+                        expected,
+                    )
 
 
 class TestChunkFiles(unittest.TestCase):
@@ -516,7 +577,7 @@ class TestMergeSarifFiles(unittest.TestCase):
             self.assertEqual(len(merged["runs"]), 1)
             self.assertEqual([r["ruleId"] for r in merged["runs"][0]["results"]], ["r1"])
 
-    def test_broken_chunk_exits_2_with_escaped_stderr_and_no_leftover_tmp(self):
+    def test_broken_chunk_exits_2_with_escaped_stderr(self):
         with tempfile.TemporaryDirectory() as tmp:
             bad = os.path.join(tmp, "bad.sarif")
             dest = os.path.join(tmp, "out\n::error::inj.sarif")
@@ -528,6 +589,21 @@ class TestMergeSarifFiles(unittest.TestCase):
                     semgrep_gate._merge_sarif_files([bad], dest)
             self.assertEqual(ctx.exception.code, 2)
             self.assertIn("%0A::error::inj.sarif", buf.getvalue())
+
+    def test_replace_failure_unlinks_temp_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = os.path.join(tmp, "c1.sarif")
+            dest = os.path.join(tmp, "merged.sarif")
+            self._write_json(p1, {
+                "version": "2.1.0",
+                "runs": [{"tool": {"driver": {"rules": [{"id": "r1"}]}}, "results": [{"ruleId": "r1"}]}],
+            })
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf), mock.patch("os.replace", side_effect=OSError("disk full")):
+                with self.assertRaises(SystemExit) as ctx:
+                    semgrep_gate._merge_sarif_files([p1], dest)
+            self.assertEqual(ctx.exception.code, 2)
+            self.assertIn("disk full", buf.getvalue())
             self.assertFalse(any(n.startswith(".sarif-merge-") for n in os.listdir(tmp)))
 
 
@@ -622,14 +698,89 @@ class TestFilterSarifReclassification(unittest.TestCase):
             self.assertEqual(results[1]["message"]["text"], semgrep_gate.SWALLOWED_ASSERT_MSG)
             driver_ids = [r["id"] for r in run0["tool"]["driver"]["rules"]]
             self.assertIn(semgrep_gate.NOSEMGREP_RULE, driver_ids)
+            self.assertIn(results[0]["ruleId"], driver_ids)
+            self.assertIn(results[1]["ruleId"], driver_ids)
 
-    def test_reclassified_conditional_defaults_to_warning_and_respects_exclude_and_error_level(self):
+    def test_reclassified_conditional_defaults_to_warning_and_links_driver_rules(self):
         with tempfile.TemporaryDirectory() as tmp:
             sarif_path = os.path.join(tmp, "out.sarif")
             sarif = {
                 "version": "2.1.0",
                 "runs": [{
-                    "tool": {"driver": {"name": "Semgrep", "rules": []}},
+                    "tool": {"driver": {"name": "Semgrep", "rules": [{"id": "pkg.ra-swallowed-assertion-error"}]}},
+                    "results": [
+                        self._make_result("pkg.ra-swallowed-assertion-error", "src/A.java", 10, start_col=1),
+                    ],
+                }],
+            }
+            with open(sarif_path, "w", encoding="utf-8") as handle:
+                json.dump(sarif, handle)
+
+            reclassifications = {
+                ("src/A.java", 10, 1, "ra-swallowed-assertion-error"): semgrep_gate.CONDITIONAL_RETHROW_RULE,
+            }
+            semgrep_gate.filter_sarif(
+                sarif_path,
+                excluded_rules=frozenset(),
+                error_level="warn",
+                block_rules={"ra-swallowed-assertion-error"},
+                reclassifications=reclassifications,
+            )
+            with open(sarif_path, encoding="utf-8") as handle:
+                out = json.load(handle)
+            run0 = out["runs"][0]
+            self.assertEqual(len(run0["results"]), 1)
+            res = run0["results"][0]
+            self.assertEqual(res["ruleId"], semgrep_gate.CONDITIONAL_RETHROW_RULE)
+            self.assertEqual(res["level"], "warning")
+            self.assertEqual(res["message"]["text"], semgrep_gate.CONDITIONAL_RETHROW_MSG)
+            driver_ids = [r["id"] for r in run0["tool"]["driver"]["rules"]]
+            self.assertIn(res["ruleId"], driver_ids)
+
+    def test_reclassified_rule_reuses_existing_dotted_driver_rule_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sarif_path = os.path.join(tmp, "out.sarif")
+            dotted_cond = "skills.restassured-semgrep.rules.ra-conditional-assertion-rethrow"
+            sarif = {
+                "version": "2.1.0",
+                "runs": [{
+                    "tool": {"driver": {"name": "Semgrep", "rules": [
+                        {"id": "skills.restassured-semgrep.rules.ra-swallowed-assertion-error"},
+                        {"id": dotted_cond},
+                    ]}},
+                    "results": [
+                        self._make_result(
+                            "skills.restassured-semgrep.rules.ra-swallowed-assertion-error",
+                            "src/A.java", 10, start_col=1,
+                        ),
+                    ],
+                }],
+            }
+            with open(sarif_path, "w", encoding="utf-8") as handle:
+                json.dump(sarif, handle)
+
+            semgrep_gate.filter_sarif(
+                sarif_path,
+                excluded_rules=frozenset(),
+                error_level="warn",
+                block_rules={"ra-swallowed-assertion-error"},
+                reclassifications={
+                    ("src/A.java", 10, 1, "ra-swallowed-assertion-error"): semgrep_gate.CONDITIONAL_RETHROW_RULE,
+                },
+            )
+            with open(sarif_path, encoding="utf-8") as handle:
+                out = json.load(handle)
+            run0 = out["runs"][0]
+            self.assertEqual(run0["results"][0]["ruleId"], dotted_cond)
+            self.assertEqual(len(run0["tool"]["driver"]["rules"]), 2)
+
+    def test_reclassified_conditional_filtered_out_under_error_level_and_no_orphan_descriptor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sarif_path = os.path.join(tmp, "out.sarif")
+            sarif = {
+                "version": "2.1.0",
+                "runs": [{
+                    "tool": {"driver": {"name": "Semgrep", "rules": [{"id": "ra-swallowed-assertion-error"}]}},
                     "results": [
                         self._make_result("ra-swallowed-assertion-error", "src/A.java", 10, start_col=1),
                         self._make_result("ra-swallowed-assertion-error", "src/A.java", 20, start_col=1),
@@ -651,10 +802,103 @@ class TestFilterSarifReclassification(unittest.TestCase):
             )
             with open(sarif_path, encoding="utf-8") as handle:
                 out = json.load(handle)
-            results = out["runs"][0]["results"]
+            run0 = out["runs"][0]
+            results = run0["results"]
             # Line 10 became conditional (warn) and was filtered out by error_level="error"; line 20 remains.
             self.assertEqual(len(results), 1)
             self.assertEqual(results[0]["locations"][0]["physicalLocation"]["region"]["startLine"], 20)
+            driver_ids = [r["id"] for r in run0["tool"]["driver"]["rules"]]
+            self.assertNotIn(semgrep_gate.CONDITIONAL_RETHROW_RULE, driver_ids)
+
+
+class TestCollectReclassificationContract(unittest.TestCase):
+    """End-to-end contract tests for collect() <-> filter_sarif() without invoking real semgrep."""
+
+    def test_collect_upgrades_conditional_to_swallowed_with_matching_message_and_sarif(self):
+        java_src = (
+            "import static io.restassured.RestAssured.given;\n"
+            "class SampleTest {\n"
+            "    void f(boolean flag) {\n"
+            "        try { given().when().get(\"/a\").then().statusCode(200); }\n"
+            "        catch (AssertionError e) {\n"
+            "            if (flag) return;\n"
+            "            Runnable r = () -> { throw e; };\n"
+            "        }\n"
+            "    }\n"
+            "}\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            java_path = os.path.join(tmp, "SampleTest.java")
+            sarif_path = os.path.join(tmp, "out.sarif")
+            with open(java_path, "w", encoding="utf-8") as handle:
+                handle.write(java_src)
+            raw = java_src.encode("utf-8")
+            line, col, offset = _line_col_offset(raw, "try")
+
+            def fake_run_semgrep(_semgrep, _config, _files, sarif):
+                sarif_doc = {
+                    "version": "2.1.0",
+                    "runs": [{
+                        "tool": {"driver": {"name": "Semgrep", "rules": [
+                            {"id": "pkg.ra-conditional-assertion-rethrow"},
+                        ]}},
+                        "results": [{
+                            "ruleId": "pkg.ra-conditional-assertion-rethrow",
+                            "level": "warning",
+                            "message": {"text": semgrep_gate.CONDITIONAL_RETHROW_MSG},
+                            "locations": [{
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": java_path},
+                                    "region": {"startLine": line, "startColumn": col, "endLine": 8},
+                                }
+                            }],
+                        }],
+                    }],
+                }
+                with open(sarif, "w", encoding="utf-8") as handle:
+                    json.dump(sarif_doc, handle)
+                return ([{
+                    "check_id": "pkg.ra-conditional-assertion-rethrow",
+                    "path": java_path,
+                    "start": {"line": line, "col": col, "offset": offset},
+                    "end": {"line": 8, "col": 9},
+                    "extra": {
+                        "message": semgrep_gate.CONDITIONAL_RETHROW_MSG,
+                        "metadata": {"gate": "warn", "smell": "E7"},
+                    },
+                }], [])
+
+            args = types.SimpleNamespace(
+                exclude_rule=[],
+                config=semgrep_gate.DEFAULT_CONFIG,
+                targets=None,
+                assert_helpers=None,
+                files=[java_path],
+                all=False,
+                base="origin/main",
+                scope="lines",
+                sarif=sarif_path,
+                semgrep="semgrep",
+                error_level="warn",
+                on_conditional_rethrow="warn",
+            )
+            with mock.patch.object(semgrep_gate, "run_semgrep", side_effect=fake_run_semgrep):
+                _, findings, _, _, _ = semgrep_gate.collect(args)
+
+            self.assertEqual(len(findings), 1)
+            self.assertEqual(findings[0]["rule"], semgrep_gate.SWALLOWED_ASSERT_RULE)
+            self.assertEqual(findings[0]["level"], "block")
+            self.assertEqual(findings[0]["message"], semgrep_gate.SWALLOWED_ASSERT_MSG)
+
+            with open(sarif_path, encoding="utf-8") as handle:
+                sarif_out = json.load(handle)
+            run0 = sarif_out["runs"][0]
+            self.assertEqual(len(run0["results"]), 1)
+            sres = run0["results"][0]
+            self.assertEqual(sres["ruleId"], semgrep_gate.SWALLOWED_ASSERT_RULE)
+            self.assertEqual(sres["level"], "error")
+            self.assertEqual(sres["message"]["text"], semgrep_gate.SWALLOWED_ASSERT_MSG)
+            self.assertIn(sres["ruleId"], [r["id"] for r in run0["tool"]["driver"]["rules"]])
 
 
 if __name__ == "__main__":

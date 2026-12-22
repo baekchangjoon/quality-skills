@@ -113,7 +113,8 @@ It keeps only findings both runs agree on, whose quoted evidence matches the rea
 skills/<skill-name>/      one Agent Skill per folder (SKILL.md, references/, scripts/, assets/)
 skills/restassured-index-source/tool/  Maven project for the JavaParser index jar (built on first use)
 tests/selftest.sh         unslop gate self-test on fixtures (run by .github/workflows/selftest.yml)
-tests/semgrep-selftest.sh Semgrep rule tests + Semgrep PR gate on the same fixtures
+tests/test_semgrep_gate.py direct Python unit tests for semgrep_gate.py (python3 -m unittest discover -s tests -p 'test_*.py')
+tests/semgrep-selftest.sh Python unit tests + Semgrep rule tests + Semgrep PR gate on the same fixtures
 tests/openapi-selftest.sh contract filter against a stub server (good, bad, no spec), REST Assured 5 and 7
 tests/index-selftest.sh   both restassured-index tools on tests/index-sample, then the Semgrep gate with each index
 tests/make-fixture-repo.sh builds the throwaway git repo (base branch + PR branch) the gate tests use

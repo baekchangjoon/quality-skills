@@ -424,7 +424,8 @@ def _is_record_decl(body, i):
     return j < n and body[j] == ("PUNCT", "(")
 
 
-def _classify_catch_body(body):
+def _scan_body_flow(body):
+    """Scan a balanced Java block body and return (has_throw, has_early_exit, last_top_stmt_kw)."""
     depth = 0
     paren_depth = 0
     ignored_scope_depths = []  # list of (brace_depth, is_type_decl)
@@ -434,7 +435,7 @@ def _classify_catch_body(body):
     has_throw = False
     has_early_exit = False
     at_top_stmt_start = True
-    last_top_stmt_is_throw = False
+    last_top_stmt_kw = None
 
     n = len(body)
     for i, (kind, val) in enumerate(body):
@@ -454,7 +455,7 @@ def _classify_catch_body(body):
 
         if val == "{":
             if depth == 0 and paren_depth == 0 and at_top_stmt_start:
-                last_top_stmt_is_throw = False
+                last_top_stmt_kw = None
                 at_top_stmt_start = False
             is_type_decl = (pending_type_decl == (depth, paren_depth))
             if is_type_decl:
@@ -500,7 +501,7 @@ def _classify_catch_body(body):
             continue
 
         if depth == 0 and paren_depth == 0 and at_top_stmt_start:
-            last_top_stmt_is_throw = (kind == "WORD" and val == "throw")
+            last_top_stmt_kw = val if kind == "WORD" else None
             at_top_stmt_start = False
 
         if val == "(":
@@ -525,11 +526,59 @@ def _classify_catch_body(body):
             elif val == "record" and _is_record_decl(body, i):
                 pending_type_decl = (depth, paren_depth)
 
+    return has_throw, has_early_exit, last_top_stmt_kw
+
+
+def _classify_catch_body(body):
+    has_throw, has_early_exit, last_top_stmt_kw = _scan_body_flow(body)
     if not has_throw:
         return "swallowed"
-    if last_top_stmt_is_throw and not has_early_exit:
+    if last_top_stmt_kw == "throw" and not has_early_exit:
         return "unconditional"
     return "conditional"
+
+
+def _apply_finally_verdict(verdict, tokens, next_tok=None):
+    """If a `finally { ... }` block follows and exits via return/break/continue, downgrade verdict."""
+    if verdict == "swallowed":
+        return "swallowed"
+    tok = next_tok
+    if tok is None:
+        try:
+            tok = next(tokens)
+        except StopIteration:
+            return verdict
+    # When called after a single catch (multi-catch regex), skip any sibling catch clauses first.
+    while tok == ("WORD", "catch"):
+        if _read_catch_header(tokens) is None:
+            return "swallowed"
+        try:
+            _, tv = next(tokens)
+        except StopIteration:
+            return "swallowed"
+        if tv != "{" or not _skip_balanced(tokens, "{", "}"):
+            return "swallowed"
+        try:
+            tok = next(tokens)
+        except StopIteration:
+            return verdict
+    if tok != ("WORD", "finally"):
+        return verdict
+    try:
+        _, tv = next(tokens)
+    except StopIteration:
+        return "swallowed"
+    if tv != "{":
+        return "swallowed"
+    finally_body = _collect_balanced_body(tokens)
+    if finally_body is None:
+        return "swallowed"
+    _, has_early_exit, last_top_stmt_kw = _scan_body_flow(finally_body)
+    if last_top_stmt_kw in ("return", "break", "continue"):
+        return "swallowed"
+    if has_early_exit and verdict == "unconditional":
+        return "conditional"
+    return verdict
 
 
 def classify_assertion_catch(source, start_line, start_col=1, start_offset=None):
@@ -565,7 +614,7 @@ def classify_assertion_catch(source, start_line, start_col=1, start_offset=None)
         body = _collect_balanced_body(tokens)
         if body is None:
             return "swallowed"
-        return _classify_catch_body(body)
+        return _apply_finally_verdict(_classify_catch_body(body), tokens)
 
     # first_kw == "try": skip optional try-with-resources `(...)` and the `try { ... }` body,
     # then inspect ONLY the catch clauses attached to this try statement.
@@ -586,8 +635,10 @@ def classify_assertion_catch(source, start_line, start_col=1, start_offset=None)
         return "swallowed"
 
     verdicts = []
+    trailing_tok = None
     for kind, val in tokens:
         if kind != "WORD" or val != "catch":
+            trailing_tok = (kind, val)
             break
         header_words = _read_catch_header(tokens)
         if header_words is None:
@@ -611,9 +662,8 @@ def classify_assertion_catch(source, start_line, start_col=1, start_offset=None)
         return "swallowed"
     if "swallowed" in verdicts:
         return "swallowed"
-    if "conditional" in verdicts:
-        return "conditional"
-    return "unconditional"
+    verdict = "conditional" if "conditional" in verdicts else "unconditional"
+    return _apply_finally_verdict(verdict, tokens, next_tok=trailing_tok)
 
 
 def filter_sarif(sarif_path, excluded_rules, error_level, block_rules,
@@ -632,8 +682,23 @@ def filter_sarif(sarif_path, excluded_rules, error_level, block_rules,
         with open(sarif_path, encoding="utf-8") as handle:
             data = json.load(handle)
         runs = data.get("runs", [])
+        reclass_descriptors = {
+            CONDITIONAL_RETHROW_RULE: (
+                CONDITIONAL_RETHROW_MSG,
+                "error" if CONDITIONAL_RETHROW_RULE in force_error_rules else "warning",
+            ),
+            SWALLOWED_ASSERT_RULE: (SWALLOWED_ASSERT_MSG, "error"),
+        }
         for run in runs:
+            driver = run.setdefault("tool", {}).setdefault("driver", {})
+            rules = driver.setdefault("rules", [])
+            short_to_full_id = {}
+            for r in rules:
+                rid = r.get("id", "")
+                if rid:
+                    short_to_full_id[rid.rsplit(".", 1)[-1]] = rid
             kept = []
+            reclassified_kept = set()
             for res in run.get("results", []):
                 short_id = res.get("ruleId", "").rsplit(".", 1)[-1]
                 locs = res.get("locations", [])
@@ -652,12 +717,14 @@ def filter_sarif(sarif_path, excluded_rules, error_level, block_rules,
                 rkey = (uri_norm, start, start_col, short_id)
                 if rkey not in reclass and start_col is not None:
                     rkey = (uri_norm, start, None, short_id)
+                was_reclassified = False
                 if rkey in reclass:
                     target_rule = reclass[rkey]
                     if target_rule is None:
                         continue
                     short_id = target_rule
-                    res["ruleId"] = target_rule
+                    res["ruleId"] = short_to_full_id.get(target_rule, target_rule)
+                    was_reclassified = True
                     if target_rule == CONDITIONAL_RETHROW_RULE:
                         res["message"] = {"text": CONDITIONAL_RETHROW_MSG}
                         res["level"] = "error" if target_rule in force_error_rules else "warning"
@@ -674,7 +741,19 @@ def filter_sarif(sarif_path, excluded_rules, error_level, block_rules,
                         continue
                 if short_id in force_error_rules:
                     res["level"] = "error"
+                if was_reclassified:
+                    reclassified_kept.add(short_id)
                 kept.append(res)
+            for short_id in sorted(reclassified_kept):
+                if short_id not in short_to_full_id and short_id in reclass_descriptors:
+                    desc_text, desc_level = reclass_descriptors[short_id]
+                    rules.append({
+                        "id": short_id,
+                        "name": short_id,
+                        "shortDescription": {"text": desc_text},
+                        "defaultConfiguration": {"level": desc_level},
+                    })
+                    short_to_full_id[short_id] = short_id
             run["results"] = kept
         if extra_findings and runs:
             run0 = runs[0]
