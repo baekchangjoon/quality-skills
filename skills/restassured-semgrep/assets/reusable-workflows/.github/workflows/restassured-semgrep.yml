@@ -19,6 +19,14 @@ on:
         description: Comma-separated rule ids to skip
         type: string
         default: ''
+      on-parse-error:
+        description: warn or fail (exit 2 on Semgrep parse/timeout warning)
+        type: string
+        default: warn
+      on-conditional-rethrow:
+        description: warn or fail (exit 2 on conditional AssertionError rethrow)
+        type: string
+        default: warn
       all:
         description: Scan all tracked REST Assured files
         type: boolean
@@ -55,6 +63,8 @@ jobs:
           scope: ${{ inputs.scope }}
           error-level: ${{ inputs.error-level }}
           exclude-rules: ${{ inputs.exclude-rules }}
+          on-parse-error: ${{ inputs.on-parse-error }}
+          on-conditional-rethrow: ${{ inputs.on-conditional-rethrow }}
           all: ${{ inputs.all }}
           semgrep-version: ${{ inputs.semgrep-version }}
           pip-index-url: ${{ inputs.pip-index-url }}

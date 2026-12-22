@@ -6,7 +6,7 @@ Agent Skills ([agentskills.io](https://agentskills.io) format) for software qual
 |---|---|
 | [junit-unslop](skills/junit-unslop/SKILL.md) | Finds and fixes AI-generated JUnit 5 / Mockito / AssertJ / Spring tests that verify nothing or break easily |
 | [restassured-unslop](skills/restassured-unslop/SKILL.md) | Same for REST Assured API tests, including out-of-process black-box API test repos |
-| [restassured-semgrep](skills/restassured-semgrep/SKILL.md) | Semgrep rule set (15 rules) for REST Assured tests, plus a PR workflow that checks only changed test files. Static: reads code, never calls the server |
+| [restassured-semgrep](skills/restassured-semgrep/SKILL.md) | Semgrep rule set (16 rules) for REST Assured tests, plus a PR workflow that checks only changed test files. Static: reads code, never calls the server |
 | [restassured-index-source](skills/restassured-index-source/SKILL.md) | Finds the test files that reach REST Assured (through base classes, helpers or a wrapper library, with no import) and the assertion helpers, by parsing the source. No build. Feeds restassured-semgrep `--targets` / `--assert-helpers` |
 | [restassured-index-jdeps](skills/restassured-index-jdeps/SKILL.md) | Same from compiled test classes with jdeps and javap. Needs a build; sees types from external test libraries |
 | [openapi-contract-filter](skills/openapi-contract-filter/SKILL.md) | Wires the OpenAPI validator into REST Assured tests as one global filter, so every request and response is checked against the spec. Runtime: needs the spec and a running server |
@@ -65,7 +65,7 @@ python3 skills/restassured-semgrep/scripts/semgrep_gate.py --base origin/main   
 python3 skills/restassured-semgrep/scripts/semgrep_gate.py --error-level error --exclude-rule ra-no-error-case-in-class --all
 ```
 
-Use `--exclude-rule ID` (repeatable or comma-separated, or `EXCLUDE_RULES` in the workflow; unknown rule ids fail with exit 2) to skip specific rules without editing `rules/restassured.yml`, and `--error-level error` (or `ERROR_LEVEL: error`) as a reporting filter to show blocking errors only instead of errors and warnings (`warn`, default; exit status always depends on blocking findings only). Both options also filter SARIF results by `metadata.gate`, while SARIF keeps full-file results for scanned files regardless of `--scope lines`.
+Use `--exclude-rule ID` (repeatable or comma-separated, or `EXCLUDE_RULES` in the workflow; unknown rule ids fail with exit 2) to skip specific rules without editing `rules/restassured.yml`, and `--error-level error` (or `ERROR_LEVEL: error`) as a reporting filter to show blocking errors only instead of errors and warnings (`warn`, default; exit status always depends on blocking findings only). SARIF matches `--scope`, `--exclude-rule`, and `--error-level` (`metadata.gate`), and includes `ra-nosemgrep-without-reason`. Use `--on-parse-error fail` (`ON_PARSE_ERROR: fail`) or `--on-conditional-rethrow fail` (`ON_CONDITIONAL_RETHROW: fail`) to fail with exit 2 instead of warning (default `warn`).
 
 ### Wider targets and helper-aware status checks (restassured-index-*)
 

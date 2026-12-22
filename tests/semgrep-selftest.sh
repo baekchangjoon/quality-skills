@@ -212,3 +212,244 @@ if [ "$reg_code" != "0" ] || ! grep -q "skipping unknown --exclude-rule check" "
   echo "FAIL expected stderr warning for non-local --config, got exit $reg_code"; cat "$work/registry.err"; exit 1
 fi
 echo "ok   non-local --config emits stderr warning when skipping rule id check"
+
+echo "== hardening regression tests (rename, non-ASCII, dash, escaping, SARIF parity, parse/rethrow policy, chunking)"
+# 10. Rename PR: pure move (R100) has 0 added lines; rename + 1 added line flags only the new line
+rename_repo="$work/rename-repo"
+mkdir -p "$rename_repo/src/test/java/oldpkg"
+cat > "$rename_repo/src/test/java/oldpkg/MoveApiIT.java" <<'EOF'
+package oldpkg;
+import org.junit.jupiter.api.Test;
+import static io.restassured.RestAssured.given;
+class MoveApiIT {
+    @Test
+    void legacy() {
+        given().when().delete("/users/1").then();
+    }
+}
+EOF
+(
+  cd "$rename_repo"
+  git init -q -b main
+  git config user.email t@e.com
+  git config user.name t
+  git config core.quotepath true
+  git add .
+  git commit -q -m base
+  git checkout -q -b pr
+  mkdir -p src/test/java/newpkg
+  git mv src/test/java/oldpkg/MoveApiIT.java src/test/java/newpkg/MoveApiIT.java
+  git commit -q -m "pure rename"
+)
+set +e
+(cd "$rename_repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --base main --format json) > "$work/rename-pure.json"
+rp_code=$?
+set -e
+python3 - "$work/rename-pure.json" "$rp_code" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert int(sys.argv[2]) == 0, f"pure rename should exit 0, got {sys.argv[2]}: {data}"
+assert data["findings"] == [], f"pure rename should have 0 findings, got {data['findings']}"
+PY
+# Now add 1 new bad line on top of the renamed file: only that new line must be reported
+python3 - "$rename_repo/src/test/java/newpkg/MoveApiIT.java" <<'PY'
+import sys
+p = sys.argv[1]
+text = open(p, encoding="utf-8").read()
+head, tail = text.rsplit("}\n", 1)
+text = head + "    @Test void added() { given().when().get(\"/x\").then().statusCode(lessThan(500)); }\n}\n" + tail
+open(p, "w", encoding="utf-8").write(text)
+PY
+(cd "$rename_repo" && git add . && git commit -q -m "add one line after rename")
+set +e
+(cd "$rename_repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --base main --format json) > "$work/rename-mod.json"
+rm_code=$?
+set -e
+python3 - "$work/rename-mod.json" "$rm_code" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert int(sys.argv[2]) == 1, f"expected exit 1, got {sys.argv[2]}"
+rules = [f["rule"] for f in data["findings"]]
+assert "ra-loose-status-code" in rules, f"expected new line finding, got {rules}"
+assert "ra-then-without-assertion" not in rules, f"legacy moved line leaked into PR diff: {data['findings']}"
+PY
+echo "ok   rename PR checks only newly added lines"
+
+# 11 & 12. Non-ASCII Korean path (with core.quotepath=true) and leading-dash filename
+(
+  cd "$rename_repo"
+  git checkout -q -b unicode-dash main
+  cat > "src/test/java/oldpkg/주문ApiIT.java" <<'EOF'
+package oldpkg;
+import org.junit.jupiter.api.Test;
+import static io.restassured.RestAssured.given;
+class 주문ApiIT {
+    @Test void bad() { given().when().delete("/orders/1").then(); }
+}
+EOF
+  cat > "-DashApiIT.java" <<'EOF'
+import org.junit.jupiter.api.Test;
+import static io.restassured.RestAssured.given;
+class DashApiIT {
+    @Test void bad() { given().when().delete("/dash/1").then(); }
+}
+EOF
+  git add -- "src/test/java/oldpkg/주문ApiIT.java" "-DashApiIT.java"
+  git commit -q -m "add non-ascii and leading-dash files"
+)
+set +e
+(cd "$rename_repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --base main --format json) > "$work/unicode-pr.json"
+up_code=$?
+(cd "$rename_repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --all --format json) > "$work/unicode-all.json"
+ua_code=$?
+set -e
+python3 - "$work/unicode-pr.json" "$up_code" "$work/unicode-all.json" "$ua_code" <<'PY'
+import json, sys
+pr = json.load(open(sys.argv[1]))
+al = json.load(open(sys.argv[3]))
+assert int(sys.argv[2]) == 1 and int(sys.argv[4]) == 1
+for label, data in (("pr", pr), ("all", al)):
+    files = set(data["files"])
+    assert "src/test/java/oldpkg/주문ApiIT.java" in files, f"{label} missed Korean path: {files}"
+    assert "-DashApiIT.java" in files, f"{label} missed leading-dash path: {files}"
+    flagged_files = {f["file"] for f in data["findings"] if f["rule"] == "ra-then-without-assertion"}
+    assert "src/test/java/oldpkg/주문ApiIT.java" in flagged_files, f"{label} missed finding in Korean path"
+    assert "-DashApiIT.java" in flagged_files, f"{label} missed finding in dash path"
+PY
+echo "ok   non-ASCII paths and leading-dash filenames scanned in PR and --all modes"
+
+# 13. GitHub annotation property escaping (% , : in file path)
+python3 - "$skill/scripts" <<'PY'
+import io, contextlib, sys
+sys.path.insert(0, sys.argv[1])
+import semgrep_gate
+buf = io.StringIO()
+findings = [{"rule": "ra-log-all", "level": "warn", "smell": "S20",
+             "file": "a,b:c%d/Test.java", "line": 10, "end_line": 10, "message": "m1\nm2"}]
+with contextlib.redirect_stdout(buf):
+    semgrep_gate.report(["a,b:c%d/Test.java"], findings, "github")
+out = buf.getvalue().strip()
+assert "file=a%2Cb%3Ac%25d/Test.java," in out, f"file property not escaped: {out}"
+assert "::m1%0Am2" in out, f"message not escaped: {out}"
+PY
+echo "ok   github annotation file= property escapes %, :, ,"
+
+# 14. SARIF matches --scope lines and includes ra-nosemgrep-without-reason
+python3 - "$work/gate.json" "$work/out.sarif" <<'PY'
+import json, sys
+gate = json.load(open(sys.argv[1]))
+sarif = json.load(open(sys.argv[2]))
+gate_keys = sorted((f["rule"], f["file"], f["line"]) for f in gate["findings"])
+sarif_keys = sorted(
+    (r["ruleId"].rsplit(".", 1)[-1],
+     r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+     r["locations"][0]["physicalLocation"]["region"]["startLine"])
+    for run in sarif["runs"] for r in run["results"]
+)
+assert gate_keys == sarif_keys, f"SARIF != gate findings:\ngate:  {gate_keys}\nsarif: {sarif_keys}"
+assert any(k[0] == "ra-nosemgrep-without-reason" for k in sarif_keys), "ra-nosemgrep-without-reason missing from SARIF"
+driver_ids = {r["id"].rsplit(".", 1)[-1] for run in sarif["runs"] for r in run["tool"]["driver"]["rules"]}
+assert "ra-nosemgrep-without-reason" in driver_ids, "ra-nosemgrep-without-reason missing from SARIF driver.rules"
+PY
+echo "ok   SARIF matches --scope lines and includes ra-nosemgrep-without-reason"
+
+# 15. Parse warning visibility & --on-parse-error {warn,fail}
+cat > "$work/parse-warn-semgrep.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '{"results":[],"errors":[{"level":"warn","type":"Syntax error","path":"src/test/java/api/UserApiIT.java","message":"Syntax error at line 1"}],"paths":{"skipped":[]}}\n'
+EOF
+chmod +x "$work/parse-warn-semgrep.sh"
+pw_summary="$work/pw-summary.md"
+set +e
+(cd "$work/repo" && GITHUB_STEP_SUMMARY="$pw_summary" python3 "$skill/scripts/semgrep_gate.py" \
+  --semgrep "$work/parse-warn-semgrep.sh" --base main --exclude-rule ra-nosemgrep-without-reason \
+  --format github) > "$work/pw.out" 2> "$work/pw.err"
+pw_warn_code=$?
+(cd "$work/repo" && python3 "$skill/scripts/semgrep_gate.py" \
+  --semgrep "$work/parse-warn-semgrep.sh" --base main --exclude-rule ra-nosemgrep-without-reason \
+  --on-parse-error fail) > /dev/null 2> "$work/pw-fail.err"
+pw_fail_code=$?
+set -e
+python3 - "$pw_warn_code" "$pw_fail_code" "$pw_summary" "$work/pw.err" "$work/pw-fail.err" <<'PY'
+import sys
+assert int(sys.argv[1]) == 0, f"default --on-parse-error warn should exit 0, got {sys.argv[1]}"
+assert int(sys.argv[2]) == 2, f"--on-parse-error fail should exit 2, got {sys.argv[2]}"
+summary = open(sys.argv[3]).read()
+err = open(sys.argv[4]).read()
+assert "검사 못한 파일 1개" in summary and "UserApiIT.java" in summary, f"summary missing unscanned files:\n{summary}"
+assert "UserApiIT.java" in err, f"stderr missing parse warning: {err}"
+PY
+echo "ok   parse warnings appear in job summary and respect --on-parse-error {warn,fail}"
+
+# 16. --on-conditional-rethrow {warn,fail}
+cat > "$work/ConditionalRethrowTest.java" <<'EOF'
+package sample;
+import org.junit.jupiter.api.Test;
+import static io.restassured.RestAssured.given;
+class ConditionalRethrowTest {
+    @Test
+    void cond(boolean strict) {
+        try {
+            given().when().get("/users").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (AssertionError e) {
+            if (strict) {
+                throw e;
+            }
+        }
+    }
+    @Test
+    void condMultiCatch(boolean strict) {
+        try {
+            given().when().get("/users").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (IllegalStateException | AssertionError e) {
+            if (strict) {
+                throw e;
+            }
+        }
+    }
+    @Test
+    void err404() {
+        given().when().get("/missing").then().statusCode(404).body("code", org.hamcrest.Matchers.equalTo("NF"));
+    }
+}
+EOF
+set +e
+SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --format json \
+  -- "$work/ConditionalRethrowTest.java" > "$work/cond-warn.json"
+cw_code=$?
+SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --format json \
+  --error-level error --on-conditional-rethrow fail \
+  -- "$work/ConditionalRethrowTest.java" > "$work/cond-fail.json"
+cf_code=$?
+set -e
+python3 - "$work/cond-warn.json" "$cw_code" "$work/cond-fail.json" "$cf_code" <<'PY'
+import json, sys
+cw = json.load(open(sys.argv[1]))
+cf = json.load(open(sys.argv[3]))
+assert int(sys.argv[2]) == 0, f"default --on-conditional-rethrow warn should exit 0, got {sys.argv[2]}"
+cw_cond = [f for f in cw["findings"] if f["rule"] == "ra-conditional-assertion-rethrow" and f["level"] == "warn"]
+assert len(cw_cond) == 2, f"expected 2 conditional rethrow warnings (single + multi-catch), got {cw}"
+assert int(sys.argv[4]) == 2, f"--on-conditional-rethrow fail should exit 2, got {sys.argv[4]}"
+cf_cond = [f for f in cf["findings"] if f["rule"] == "ra-conditional-assertion-rethrow"]
+assert len(cf_cond) == 2, f"both conditional rethrows must remain visible even with --error-level error: {cf}"
+PY
+echo "ok   --on-conditional-rethrow {warn,fail} works"
+
+# 17. run_semgrep chunking merges results and SARIF cleanly across multiple invocations
+python3 - "$skill/scripts" "$skill/rules/restassured.yml" "$semgrep" "$work/repo" "$work/chunked.sarif" <<'PY'
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import semgrep_gate
+os.chdir(sys.argv[4])
+files = ["src/test/java/api/UserApiIT.java", "src/test/java/api/SuppressedApiIT.java"]
+results, warnings = semgrep_gate.run_semgrep(sys.argv[3], sys.argv[2], files, sys.argv[5], max_arg_bytes=1)
+assert len(results) > 0, "expected findings from chunked run"
+sarif = json.load(open(sys.argv[5]))
+assert len(sarif["runs"][0]["results"]) == len(results), "chunked SARIF count mismatch"
+PY
+echo "ok   run_semgrep chunking merges JSON and SARIF across batches"
+
+# 18. reusable-workflows template bundle stays in sync with canonical skill files
+diff -u "$skill/rules/restassured.yml" "$skill/assets/reusable-workflows/actions/restassured-semgrep/rules/restassured.yml"
+diff -u "$skill/scripts/semgrep_gate.py" "$skill/assets/reusable-workflows/actions/restassured-semgrep/scripts/semgrep_gate.py"
+echo "ok   reusable-workflows copies match canonical rule and gate script"

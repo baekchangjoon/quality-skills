@@ -32,6 +32,8 @@ reusable-workflows/
   - `scope`: `lines`(기본값, PR에서 추가된 줄만) 또는 `files`(변경 파일 전체)
   - `error-level`: `warn`(기본값, 차단 + 경고) 또는 `error`(차단만 표시)
   - `exclude-rules`: 제외할 규칙 이름(쉼표 구분, 예: `ra-no-error-case-in-class,ra-status-only`)
+  - `on-parse-error`: `warn`(기본값, 작업 요약에 `검사 못한 파일 N개` 표시) 또는 `fail`(종료 코드 2)
+  - `on-conditional-rethrow`: `warn`(기본값, 경고로 표시) 또는 `fail`(종료 코드 2)
   - `all`: `true` 로 주면 PR diff 대신 저장소 전체 REST Assured 파일을 검사
   - `pip-index-url`: 사내 PyPI 미러 주소가 필요할 때 지정
 
