@@ -14,6 +14,12 @@ inputs:
   exclude-rules:
     description: Comma-separated rule ids to skip (e.g. ra-no-error-case-in-class)
     default: ''
+  on-parse-error:
+    description: warn (report unscanned files) or fail (exit 2 on parse/timeout warning)
+    default: warn
+  on-conditional-rethrow:
+    description: warn (report conditional AssertionError rethrow as warn) or fail (exit 2)
+    default: warn
   all:
     description: Set true to scan every tracked REST Assured file instead of PR diff
     default: 'false'
@@ -67,6 +73,8 @@ runs:
         INPUT_SCOPE: ${{ inputs.scope }}
         INPUT_ERROR_LEVEL: ${{ inputs.error-level }}
         INPUT_EXCLUDE_RULES: ${{ inputs.exclude-rules }}
+        INPUT_ON_PARSE_ERROR: ${{ inputs.on-parse-error }}
+        INPUT_ON_CONDITIONAL_RETHROW: ${{ inputs.on-conditional-rethrow }}
         INPUT_ALL: ${{ inputs.all }}
         INPUT_TARGETS: ${{ inputs.targets }}
         INPUT_ASSERT_HELPERS: ${{ inputs.assert-helpers }}
@@ -77,6 +85,8 @@ runs:
           --scope "$INPUT_SCOPE"
           --error-level "$INPUT_ERROR_LEVEL"
           --exclude-rule "$INPUT_EXCLUDE_RULES"
+          --on-parse-error "$INPUT_ON_PARSE_ERROR"
+          --on-conditional-rethrow "$INPUT_ON_CONDITIONAL_RETHROW"
           --format github
         )
         if [ "$INPUT_ALL" = "true" ]; then

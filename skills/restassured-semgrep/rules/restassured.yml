@@ -97,18 +97,75 @@ rules:
       단언 실패(AssertionError)를 catch해 테스트가 실패할 수 없습니다.
     metadata: {gate: block, smell: E7, category: hidden-failure}
     pattern-either:
-      - pattern: |
-          try { ... } catch (AssertionError $E) { ... }
-      - pattern: |
-          try { ... } catch (java.lang.AssertionError $E) { ... }
-      - pattern: |
-          try { ... } catch (AssertionFailedError $E) { ... }
-      - pattern: |
-          try { ... } catch (org.opentest4j.AssertionFailedError $E) { ... }
-      - pattern: |
-          try { ... } catch (junit.framework.AssertionFailedError $E) { ... }
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  try { ... } catch (AssertionError $E) { $...BODY }
+              - pattern: |
+                  try { ... } catch (java.lang.AssertionError $E) { $...BODY }
+              - pattern: |
+                  try { ... } catch (AssertionFailedError $E) { $...BODY }
+              - pattern: |
+                  try { ... } catch (org.opentest4j.AssertionFailedError $E) { $...BODY }
+              - pattern: |
+                  try { ... } catch (junit.framework.AssertionFailedError $E) { $...BODY }
+          - pattern-not: |
+              try { ... } catch (AssertionError $E) { ... throw $X; ... }
+          - pattern-not: |
+              try { ... } catch (java.lang.AssertionError $E) { ... throw $X; ... }
+          - pattern-not: |
+              try { ... } catch (AssertionFailedError $E) { ... throw $X; ... }
+          - pattern-not: |
+              try { ... } catch (org.opentest4j.AssertionFailedError $E) { ... throw $X; ... }
+          - pattern-not: |
+              try { ... } catch (junit.framework.AssertionFailedError $E) { ... throw $X; ... }
       # Semgrep cannot bind one type of a multi-catch, so multi-catch is matched as text.
-      - pattern-regex: 'catch\s*\(\s*(?:final\s+)?(?:[\w.]+\s*\|\s*)+(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\b|catch\s*\(\s*(?:final\s+)?(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\s*\|'
+      - patterns:
+          - pattern-regex: 'catch\s*\(\s*(?:final\s+)?(?:(?:[\w.]+\s*\|\s*)+(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\b|(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\s*\|)[^)]*\)\s*\{(?:[^{}]|\{[^{}]*\})*\}'
+          - pattern-not-regex: '(?:[;{}]|\))\s*throw\s+[^;{}]+;'
+
+  - id: ra-conditional-assertion-rethrow
+    languages: [java]
+    severity: WARNING
+    message: >-
+      AssertionError catch 안에 조건부 throw만 있어 일부 경로에서 단언 실패가 삼켜질 수 있습니다.
+    metadata: {gate: warn, smell: E7, category: hidden-failure}
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  try { ... } catch (AssertionError $E) { ... throw $X; ... }
+              - pattern: |
+                  try { ... } catch (java.lang.AssertionError $E) { ... throw $X; ... }
+              - pattern: |
+                  try { ... } catch (AssertionFailedError $E) { ... throw $X; ... }
+              - pattern: |
+                  try { ... } catch (org.opentest4j.AssertionFailedError $E) { ... throw $X; ... }
+              - pattern: |
+                  try { ... } catch (junit.framework.AssertionFailedError $E) { ... throw $X; ... }
+          - pattern-not: |
+              try { ... } catch (AssertionError $E) { $...STMT; throw $Y; }
+          - pattern-not: |
+              try { ... } catch (AssertionError $E) { throw $Y; }
+          - pattern-not: |
+              try { ... } catch (java.lang.AssertionError $E) { $...STMT; throw $Y; }
+          - pattern-not: |
+              try { ... } catch (java.lang.AssertionError $E) { throw $Y; }
+          - pattern-not: |
+              try { ... } catch (AssertionFailedError $E) { $...STMT; throw $Y; }
+          - pattern-not: |
+              try { ... } catch (AssertionFailedError $E) { throw $Y; }
+          - pattern-not: |
+              try { ... } catch (org.opentest4j.AssertionFailedError $E) { $...STMT; throw $Y; }
+          - pattern-not: |
+              try { ... } catch (org.opentest4j.AssertionFailedError $E) { throw $Y; }
+          - pattern-not: |
+              try { ... } catch (junit.framework.AssertionFailedError $E) { $...STMT; throw $Y; }
+          - pattern-not: |
+              try { ... } catch (junit.framework.AssertionFailedError $E) { throw $Y; }
+      - patterns:
+          - pattern-regex: 'catch\s*\(\s*(?:final\s+)?(?:(?:[\w.]+\s*\|\s*)+(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\b|(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\s*\|)[^)]*\)\s*\{(?:[^{}]|\{[^{}]*\})*(?:[;{}]|\))\s*throw\s+[^;{}]+;(?:[^{}]|\{[^{}]*\})*\}'
+          - pattern-not-regex: '(?s)[;{}]\s*throw\s+[^;{}]+;\s*\}\s*\z'
 
   - id: ra-hardcoded-bearer-token
     languages: [java]

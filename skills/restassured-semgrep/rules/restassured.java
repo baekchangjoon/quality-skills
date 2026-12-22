@@ -332,6 +332,88 @@ class SwallowTest {
     }
 
     @Test
+    void rethrowAfterLog() {
+        // ok: ra-swallowed-assertion-error, ra-conditional-assertion-rethrow
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (AssertionError e) {
+            System.out.println(e);
+            throw e;
+        }
+    }
+
+    @Test
+    void wrapAndRethrow() {
+        // ok: ra-swallowed-assertion-error, ra-conditional-assertion-rethrow
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (AssertionError e) {
+            throw new AssertionError("context", e);
+        }
+    }
+
+    @Test
+    void multiCatchRethrowWithBlock(boolean verbose) {
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        // ok: ra-swallowed-assertion-error, ra-conditional-assertion-rethrow
+        } catch (IllegalStateException | AssertionError e) {
+            if (verbose) {
+                System.out.println(e);
+            }
+            throw e;
+        }
+    }
+
+    @Test
+    void multiCatchLogContainsThrowWord() {
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        // ruleid: ra-swallowed-assertion-error
+        } catch (IllegalStateException | AssertionError e) {
+            System.out.println("will not throw");
+        }
+    }
+
+    @Test
+    void multiCatchConditionalRethrow(boolean strict) {
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        // ruleid: ra-conditional-assertion-rethrow
+        } catch (IllegalStateException | AssertionError e) {
+            if (strict) {
+                throw e;
+            }
+            System.out.println("ignored");
+        }
+    }
+
+    @Test
+    void conditionalRethrow(boolean strict) {
+        // ruleid: ra-conditional-assertion-rethrow
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (AssertionError e) {
+            if (strict) {
+                throw e;
+            }
+            System.out.println("ignored");
+        }
+    }
+
+    @Test
+    void swallowFirstCatchRethrowSecond() {
+        // ruleid: ra-swallowed-assertion-error
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (AssertionError e) {
+            System.out.println(e);
+        } catch (RuntimeException e) {
+            throw e;
+        }
+    }
+
+    @Test
     void otherCatch() throws Exception {
         // ok: ra-swallowed-assertion-error
         try {

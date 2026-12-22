@@ -36,6 +36,8 @@ jobs:
       SCOPE: lines             # lines | files
       ERROR_LEVEL: warn        # warn (error + warn) | error (block/error only)
       EXCLUDE_RULES: ''        # comma-separated rule ids to skip, e.g. ra-no-error-case-in-class
+      ON_PARSE_ERROR: warn     # warn | fail (exit 2 on Semgrep parse/timeout warning)
+      ON_CONDITIONAL_RETHROW: warn  # warn | fail (exit 2 on conditional AssertionError rethrow)
       UPLOAD_SARIF: 'false'    # 'true' to send results to GitHub code scanning
       BASE_REF: ${{ github.base_ref }}
     steps:
@@ -55,6 +57,8 @@ jobs:
           python "$SKILL_DIR/scripts/semgrep_gate.py" \
             --base "origin/$BASE_REF" --scope "$SCOPE" \
             --error-level "$ERROR_LEVEL" --exclude-rule "$EXCLUDE_RULES" \
+            --on-parse-error "$ON_PARSE_ERROR" \
+            --on-conditional-rethrow "$ON_CONDITIONAL_RETHROW" \
             --format github --sarif semgrep.sarif
 
       - name: Keep SARIF
