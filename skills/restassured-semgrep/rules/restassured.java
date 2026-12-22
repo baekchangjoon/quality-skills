@@ -441,6 +441,87 @@ class SwallowTest {
     }
 
     @Test
+    void nestedTryInnerRethrowOuterSwallow() {
+        // ruleid: ra-swallowed-assertion-error
+        try {
+            try {
+                given().when().get("/a").then().statusCode(200).body("size()", equalTo(1));
+            } catch (AssertionError e) {
+                throw e;
+            }
+            given().when().get("/b").then().statusCode(200).body("size()", equalTo(2));
+        } catch (AssertionError e) {
+            System.out.println(e);
+        }
+    }
+
+    @Test
+    void conditionalRethrowRecordVar(Object record) {
+        // ruleid: ra-conditional-assertion-rethrow
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (AssertionError e) {
+            if (record != null) {
+                return;
+            }
+            throw e;
+        }
+    }
+
+    @Test
+    void conditionalRethrowClassLiteral() {
+        // ruleid: ra-conditional-assertion-rethrow
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (AssertionError e) {
+            if (e.getClass() == AssertionError.class) {
+                return;
+            }
+            throw e;
+        }
+    }
+
+    @Test
+    void conditionalRethrowNewInIfCondition() {
+        // ruleid: ra-conditional-assertion-rethrow
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (AssertionError e) {
+            if (e.getMessage().equals(new String())) {
+                return;
+            }
+            throw e;
+        }
+    }
+
+    @Test
+    void conditionalRethrowExprLambdaInIfCondition(java.util.List<Integer> xs) {
+        // ruleid: ra-conditional-assertion-rethrow
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (AssertionError e) {
+            if (xs.stream().anyMatch(v -> (v > 0))) {
+                return;
+            }
+            throw e;
+        }
+    }
+
+    @Test
+    void conditionalRethrowSwitchArrowReturn(int n) {
+        // ruleid: ra-conditional-assertion-rethrow
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (AssertionError e) {
+            switch (n) {
+                case 1 -> { return; }
+                default -> {}
+            }
+            throw e;
+        }
+    }
+
+    @Test
     void otherCatch() throws Exception {
         // ok: ra-swallowed-assertion-error
         try {

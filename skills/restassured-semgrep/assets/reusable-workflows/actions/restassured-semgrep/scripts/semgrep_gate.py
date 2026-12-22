@@ -264,130 +264,355 @@ def _iter_java_tokens(text, start_pos=0):
         i += 1
 
 
-def classify_assertion_catch(source, start_line):
-    """Classify the AssertionError/AssertionFailedError catch starting at/after start_line.
+JAVA_KEYWORDS = frozenset({
+    "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char",
+    "class", "const", "continue", "default", "do", "double", "else", "enum",
+    "extends", "false", "final", "finally", "float", "for", "goto", "if",
+    "implements", "import", "instanceof", "int", "interface", "long", "native",
+    "new", "null", "package", "private", "protected", "public", "return",
+    "short", "static", "strictfp", "super", "switch", "synchronized", "this",
+    "throw", "throws", "transient", "true", "try", "void", "volatile", "while",
+})
 
-    Returns:
-      'swallowed'     - no real throw statement in the catch body (or unparseable, fail-closed)
-      'unconditional' - catch body ends with a top-level throw and has no early return/break/continue
-      'conditional'   - catch body has a throw, but on a conditional path or after an early exit
-    """
+
+def _slice_from_location(source, start_line, start_col=1, start_offset=None):
+    """Return text slice starting at Semgrep's (offset | line, col) byte location."""
+    if isinstance(source, (bytes, bytearray)):
+        if start_offset is not None and 0 <= start_offset <= len(source):
+            return source[start_offset:].decode("utf-8", errors="replace")
+        lines = source.splitlines(keepends=True)
+        if start_line < 1 or start_line > len(lines):
+            return None
+        pos = sum(len(lines[k]) for k in range(start_line - 1))
+        if start_col and start_col > 1:
+            pos += min(start_col - 1, len(lines[start_line - 1]))
+        return source[pos:].decode("utf-8", errors="replace")
     lines = source.splitlines(keepends=True)
     if start_line < 1 or start_line > len(lines):
-        return "swallowed"
-    start_pos = sum(len(lines[k]) for k in range(start_line - 1))
-    tokens = _iter_java_tokens(source, start_pos)
-    found_body = False
-    for kind, val in tokens:
-        if kind != "WORD" or val != "catch":
-            continue
-        # Read catch (...) header
-        try:
-            tk, tv = next(tokens)
-        except StopIteration:
-            return "swallowed"
-        if tv != "(":
-            continue
-        paren = 1
-        header_words = []
-        while paren > 0:
-            try:
-                tk, tv = next(tokens)
-            except StopIteration:
-                return "swallowed"
-            if tv == "(":
-                paren += 1
-            elif tv == ")":
-                paren -= 1
-            elif tk == "WORD":
-                header_words.append(tv)
-        if not any(w in ("AssertionError", "AssertionFailedError") for w in header_words):
-            continue
-        try:
-            tk, tv = next(tokens)
-        except StopIteration:
-            return "swallowed"
-        if tv == "{":
-            found_body = True
-            break
-    if not found_body:
-        return "swallowed"
+        return None
+    line_str = lines[start_line - 1]
+    pos = sum(len(lines[k]) for k in range(start_line - 1))
+    if start_col and start_col > 1:
+        prefix_bytes = line_str.encode("utf-8")[:start_col - 1]
+        pos += len(prefix_bytes.decode("utf-8", errors="ignore"))
+    return source[pos:]
 
-    # Scan tokens inside the balanced catch { ... } body.
+
+def _skip_balanced(tokens, open_tok, close_tok):
+    """Consume tokens starting just AFTER open_tok until its matching close_tok."""
+    depth = 1
+    for _, val in tokens:
+        if val == open_tok:
+            depth += 1
+        elif val == close_tok:
+            depth -= 1
+            if depth == 0:
+                return True
+    return False
+
+
+def _collect_balanced_body(tokens):
+    """Collect tokens inside a balanced `{ ... }` starting just AFTER `{`."""
+    body = []
+    depth = 1
+    for tok in tokens:
+        val = tok[1]
+        if val == "{":
+            depth += 1
+            body.append(tok)
+        elif val == "}":
+            depth -= 1
+            if depth == 0:
+                return body
+            body.append(tok)
+        else:
+            body.append(tok)
+    return None
+
+
+def _read_catch_header(tokens):
+    """After `catch`, read `( ... )` and return WORD tokens in the header, or None."""
+    try:
+        _, tv = next(tokens)
+    except StopIteration:
+        return None
+    if tv != "(":
+        return None
+    paren = 1
+    words = []
+    while paren > 0:
+        try:
+            tk, tv = next(tokens)
+        except StopIteration:
+            return None
+        if tv == "(":
+            paren += 1
+        elif tv == ")":
+            paren -= 1
+        elif tk == "WORD":
+            words.append(tv)
+    return words
+
+
+def _is_anonymous_class_brace(body, brace_idx):
+    """Return True if `{` at brace_idx opens an anonymous class `new Type<..>(..) {`."""
+    if brace_idx < 2 or body[brace_idx - 1] != ("PUNCT", ")"):
+        return False
+    paren = 1
+    j = brace_idx - 2
+    while j >= 0 and paren > 0:
+        val = body[j][1]
+        if val == ")":
+            paren += 1
+        elif val == "(":
+            paren -= 1
+        j -= 1
+    if paren != 0:
+        return False
+    saw_type_token = False
+    while j >= 0:
+        kind, val = body[j]
+        if val == ">":
+            angle = 1
+            j -= 1
+            while j >= 0 and angle > 0:
+                v = body[j][1]
+                if v == ">":
+                    angle += 1
+                elif v == "<":
+                    angle -= 1
+                j -= 1
+            if angle != 0:
+                return False
+            continue
+        if kind == "WORD" and val == "new":
+            return saw_type_token
+        if kind == "WORD" or val in (".", "@"):
+            if kind == "WORD" and val in JAVA_KEYWORDS:
+                return False
+            saw_type_token = True
+            j -= 1
+            continue
+        return False
+    return False
+
+
+def _is_record_decl(body, i):
+    """Return True if `record` at index i starts a local Java record declaration."""
+    if i > 0 and body[i - 1] == ("PUNCT", "."):
+        return False
+    n = len(body)
+    if i + 1 >= n:
+        return False
+    nk, nv = body[i + 1]
+    if nk != "WORD" or nv in JAVA_KEYWORDS:
+        return False
+    j = i + 2
+    if j < n and body[j] == ("PUNCT", "<"):
+        angle = 1
+        j += 1
+        while j < n and angle > 0:
+            v = body[j][1]
+            if v == "<":
+                angle += 1
+            elif v == ">":
+                angle -= 1
+            j += 1
+        if angle != 0:
+            return False
+    return j < n and body[j] == ("PUNCT", "(")
+
+
+def _classify_catch_body(body):
     depth = 0
-    ignored_scope_depths = []  # depths of nested lambdas / anonymous or local classes
-    pending_ignored_block = False
-    prev_word = ""
-    prev_val = ""
+    paren_depth = 0
+    ignored_scope_depths = []  # list of (brace_depth, is_type_decl)
+    switch_label_ctx = None    # (depth, paren_depth) when inside `case`/`default` label
+    pending_type_decl = None   # (depth, paren_depth) after local class/interface/enum/record
+    last_arrow_was_lambda = False
     has_throw = False
     has_early_exit = False
     at_top_stmt_start = True
     last_top_stmt_is_throw = False
 
-    for kind, val in tokens:
+    n = len(body)
+    for i, (kind, val) in enumerate(body):
+        if ignored_scope_depths:
+            if val == "{":
+                depth += 1
+            elif val == "}":
+                depth -= 1
+                if depth == ignored_scope_depths[-1][0]:
+                    _, was_type_decl = ignored_scope_depths.pop()
+                    if was_type_decl and not ignored_scope_depths and depth == 0 and paren_depth == 0:
+                        at_top_stmt_start = True
+            continue
+
+        is_lambda_block = last_arrow_was_lambda and val == "{"
+        last_arrow_was_lambda = False
+
         if val == "{":
-            if not ignored_scope_depths and depth == 0 and at_top_stmt_start:
+            if depth == 0 and paren_depth == 0 and at_top_stmt_start:
                 last_top_stmt_is_throw = False
                 at_top_stmt_start = False
-            if pending_ignored_block:
-                ignored_scope_depths.append(depth)
-                pending_ignored_block = False
+            is_type_decl = (pending_type_decl == (depth, paren_depth))
+            if is_type_decl:
+                pending_type_decl = None
+            if switch_label_ctx == (depth, paren_depth):
+                switch_label_ctx = None
+            is_anon_class = (
+                not is_lambda_block
+                and not is_type_decl
+                and _is_anonymous_class_brace(body, i)
+            )
+            if is_lambda_block or is_type_decl or is_anon_class:
+                ignored_scope_depths.append((depth, is_type_decl))
             depth += 1
-            prev_val = val
             continue
         if val == "}":
             depth -= 1
             if depth < 0:
                 break
-            if ignored_scope_depths and depth == ignored_scope_depths[-1]:
-                ignored_scope_depths.pop()
-            if not ignored_scope_depths and depth == 0:
+            if pending_type_decl is not None and pending_type_decl[0] > depth:
+                pending_type_decl = None
+            if switch_label_ctx is not None and switch_label_ctx[0] > depth:
+                switch_label_ctx = None
+            if depth == 0 and paren_depth == 0:
                 at_top_stmt_start = True
-            prev_val = val
             continue
-        if ignored_scope_depths:
-            prev_val = val
+        if val == ";":
+            if pending_type_decl == (depth, paren_depth):
+                pending_type_decl = None
+            if switch_label_ctx == (depth, paren_depth):
+                switch_label_ctx = None
+            if depth == 0 and paren_depth == 0:
+                at_top_stmt_start = True
+            continue
+        if val == ":" and switch_label_ctx == (depth, paren_depth):
+            switch_label_ctx = None
             continue
         if kind == "OP" and val == "->":
-            pending_ignored_block = True
-            prev_val = val
+            if switch_label_ctx == (depth, paren_depth):
+                switch_label_ctx = None
+            else:
+                last_arrow_was_lambda = True
             continue
-        if kind == "WORD" and val in ("class", "interface", "enum", "record"):
-            pending_ignored_block = True
-        elif val == ")" and prev_word == "new":
-            # Track anonymous class `new Foo(...) { ... }`
-            pending_ignored_block = True
-        if val == ";":
-            pending_ignored_block = False
-            if depth == 0:
-                at_top_stmt_start = True
-            prev_word = ""
-            prev_val = val
-            continue
-        if pending_ignored_block and val not in ("(", ")"):
-            # Single-expression lambda (e.g. `() -> foo()`) rather than `{ ... }`
-            if prev_val == "->":
-                pending_ignored_block = False
-        if depth == 0 and at_top_stmt_start:
+
+        if depth == 0 and paren_depth == 0 and at_top_stmt_start:
             last_top_stmt_is_throw = (kind == "WORD" and val == "throw")
             at_top_stmt_start = False
+
+        if val == "(":
+            paren_depth += 1
+            continue
+        if val == ")":
+            if paren_depth > 0:
+                paren_depth -= 1
+            continue
+
         if kind == "WORD":
-            if val == "throw":
+            prev_is_dot = (i > 0 and body[i - 1] == ("PUNCT", "."))
+            if val == "throw" and not prev_is_dot:
                 has_throw = True
-            elif val in ("return", "break", "continue"):
+            elif val in ("return", "break", "continue") and not prev_is_dot:
                 has_early_exit = True
-            if val == "new":
-                prev_word = "new"
-            elif val not in ("final",):
-                if prev_word != "new":
-                    prev_word = val
-        prev_val = val
+            elif val in ("case", "default") and not prev_is_dot:
+                switch_label_ctx = (depth, paren_depth)
+            elif val in ("class", "interface", "enum") and not prev_is_dot:
+                if i + 1 < n and body[i + 1][0] == "WORD" and body[i + 1][1] not in JAVA_KEYWORDS:
+                    pending_type_decl = (depth, paren_depth)
+            elif val == "record" and _is_record_decl(body, i):
+                pending_type_decl = (depth, paren_depth)
 
     if not has_throw:
         return "swallowed"
     if last_top_stmt_is_throw and not has_early_exit:
         return "unconditional"
     return "conditional"
+
+
+def classify_assertion_catch(source, start_line, start_col=1, start_offset=None):
+    """Classify the AssertionError/AssertionFailedError catch starting at (start_line, start_col/offset).
+
+    Returns:
+      'swallowed'     - no real throw statement in the catch body (or unparseable, fail-closed)
+      'unconditional' - catch body ends with a top-level throw and has no early return/break/continue
+      'conditional'   - catch body has a throw, but on a conditional path or after an early exit
+    """
+    snippet = _slice_from_location(source, start_line, start_col=start_col, start_offset=start_offset)
+    if not snippet:
+        return "swallowed"
+    tokens = _iter_java_tokens(snippet, 0)
+    first_kw = None
+    for kind, val in tokens:
+        if kind == "WORD" and val in ("try", "catch"):
+            first_kw = val
+            break
+    if first_kw is None:
+        return "swallowed"
+
+    if first_kw == "catch":
+        header_words = _read_catch_header(tokens)
+        if not header_words or not any(w in ("AssertionError", "AssertionFailedError") for w in header_words):
+            return "swallowed"
+        try:
+            _, tv = next(tokens)
+        except StopIteration:
+            return "swallowed"
+        if tv != "{":
+            return "swallowed"
+        body = _collect_balanced_body(tokens)
+        if body is None:
+            return "swallowed"
+        return _classify_catch_body(body)
+
+    # first_kw == "try": skip optional try-with-resources `(...)` and the `try { ... }` body,
+    # then inspect ONLY the catch clauses attached to this try statement.
+    try:
+        _, tv = next(tokens)
+    except StopIteration:
+        return "swallowed"
+    if tv == "(":
+        if not _skip_balanced(tokens, "(", ")"):
+            return "swallowed"
+        try:
+            _, tv = next(tokens)
+        except StopIteration:
+            return "swallowed"
+    if tv != "{":
+        return "swallowed"
+    if not _skip_balanced(tokens, "{", "}"):
+        return "swallowed"
+
+    verdicts = []
+    for kind, val in tokens:
+        if kind != "WORD" or val != "catch":
+            break
+        header_words = _read_catch_header(tokens)
+        if header_words is None:
+            return "swallowed"
+        try:
+            _, tv = next(tokens)
+        except StopIteration:
+            return "swallowed"
+        if tv != "{":
+            return "swallowed"
+        if any(w in ("AssertionError", "AssertionFailedError") for w in header_words):
+            body = _collect_balanced_body(tokens)
+            if body is None:
+                return "swallowed"
+            verdicts.append(_classify_catch_body(body))
+        else:
+            if not _skip_balanced(tokens, "{", "}"):
+                return "swallowed"
+
+    if not verdicts:
+        return "swallowed"
+    if "swallowed" in verdicts:
+        return "swallowed"
+    if "conditional" in verdicts:
+        return "conditional"
+    return "unconditional"
 
 
 def filter_sarif(sarif_path, excluded_rules, error_level, block_rules,
@@ -413,6 +638,7 @@ def filter_sarif(sarif_path, excluded_rules, error_level, block_rules,
                 locs = res.get("locations", [])
                 uri_norm = ""
                 start = None
+                start_col = None
                 end = None
                 if locs:
                     phys = locs[0].get("physicalLocation", {})
@@ -420,8 +646,11 @@ def filter_sarif(sarif_path, excluded_rules, error_level, block_rules,
                     uri_norm = _norm_rel(uri, unquote=True)
                     region = phys.get("region", {})
                     start = region.get("startLine")
+                    start_col = region.get("startColumn")
                     end = region.get("endLine", start)
-                rkey = (uri_norm, start, short_id)
+                rkey = (uri_norm, start, start_col, short_id)
+                if rkey not in reclass and start_col is not None:
+                    rkey = (uri_norm, start, None, short_id)
                 if rkey in reclass:
                     target_rule = reclass[rkey]
                     if target_rule is None:
@@ -555,7 +784,7 @@ def _extract_parse_warnings(data):
     for err in data.get("errors", []):
         level = err.get("level", "")
         if level == "error":
-            sys.stderr.write(f"semgrep error: {err.get('message', err)}\n")
+            sys.stderr.write(f"semgrep error: {escape(err.get('message', err))}\n")
             raise SystemExit(2)
         path = err.get("path")
         if not path:
@@ -628,7 +857,7 @@ def _merge_sarif_files(chunk_paths, dest_path):
                 os.unlink(tmp_path)
             except OSError:
                 pass
-        sys.stderr.write(f"semgrep gate: failed to merge SARIF {dest_path}: {exc}\n")
+        sys.stderr.write(f"semgrep gate: failed to merge SARIF {escape(dest_path)}: {escape(str(exc))}\n")
         raise SystemExit(2)
 
 
@@ -709,15 +938,19 @@ def collect(args):
         msg = " ".join(item.get("extra", {}).get("message", "").split())
         path = os.path.relpath(item["path"]) if os.path.isabs(item["path"]) else item["path"]
         start, end = item["start"]["line"], item["end"]["line"]
+        start_col = item["start"].get("col")
+        start_offset = item["start"].get("offset")
         if orig_rule in (SWALLOWED_ASSERT_RULE, CONDITIONAL_RETHROW_RULE):
             if path not in source_cache:
                 try:
-                    with open(path, encoding="utf-8", errors="replace") as handle:
+                    with open(path, "rb") as handle:
                         source_cache[path] = handle.read()
                 except OSError:
-                    source_cache[path] = ""
-            verdict = classify_assertion_catch(source_cache[path], start)
-            rkey = (_norm_rel(path), start, orig_rule)
+                    source_cache[path] = b""
+            verdict = classify_assertion_catch(
+                source_cache[path], start, start_col=start_col or 1, start_offset=start_offset
+            )
+            rkey = (_norm_rel(path), start, start_col, orig_rule)
             if verdict == "unconditional":
                 reclassifications[rkey] = None
                 continue

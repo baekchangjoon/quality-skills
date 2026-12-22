@@ -678,3 +678,198 @@ assert int(sys.argv[3]) == 1, f"expected exit 1 (blocking finding), got {sys.arg
 assert any(f["rule"] == "ra-then-without-assertion" for f in data["findings"]), data
 PY
 echo "ok   EUC-KR non-UTF-8 file in PR diff scans cleanly without UnicodeDecodeError"
+
+# 25. Nested try/catch (inner rethrows, outer swallows) and same-line try/catch are still blocked
+cat > "$work/NestedTrySwallowTest.java" <<'EOF'
+package sample;
+import org.junit.jupiter.api.Test;
+import static io.restassured.RestAssured.given;
+class NestedTrySwallowTest {
+    @Test void outerSwallowInnerRethrow() {
+        try {
+            try {
+                given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+            } catch (AssertionError e) {
+                throw e;
+            }
+            given().when().get("/b").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(2));
+        } catch (AssertionError e) {
+            System.out.println(e);
+        }
+    }
+    @Test void sameLineTwoTries() {
+        /* 한글 */ try { given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1)); } catch (AssertionError e) { throw e; } try { given().when().get("/b").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(2)); } catch (AssertionError e) { System.out.println(e); }
+    }
+    @Test void tryWithResourcesSwallow() throws Exception {
+        try (AutoCloseable c = () -> {}) {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (AssertionError e) {
+            System.out.println(e);
+        }
+    }
+    @Test void err404() {
+        given().when().get("/missing").then().statusCode(404).body("code", org.hamcrest.Matchers.equalTo("NF"));
+    }
+}
+EOF
+set +e
+SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --format json \
+  --sarif "$work/nested-try.sarif" -- "$work/NestedTrySwallowTest.java" > "$work/nested-try.json"
+nt_code=$?
+set -e
+python3 - "$work/nested-try.json" "$work/nested-try.sarif" "$nt_code" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+sarif = json.load(open(sys.argv[2]))
+assert int(sys.argv[3]) == 1, f"expected exit 1, got {sys.argv[3]}: {data}"
+swallowed = [f for f in data["findings"] if f["rule"] == "ra-swallowed-assertion-error"]
+assert len(swallowed) == 3, f"expected 3 swallowed findings (nested, same-line, try-with-resources), got {data['findings']}"
+sarif_rules = [r["ruleId"].rsplit(".", 1)[-1] for r in sarif["runs"][0]["results"]]
+assert sarif_rules.count("ra-swallowed-assertion-error") == 3, f"SARIF mismatch: {sarif_rules}"
+PY
+echo "ok   nested try/catch, same-line try/catch, and try-with-resources swallows are blocked"
+
+# 26. Classifier handles record variable, .class literal, new in if, expr lambda in if, switch arrow return, and conditional throw after new
+cat > "$work/ClassifierConditionEdgeTest.java" <<'EOF'
+package sample;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static io.restassured.RestAssured.given;
+class ClassifierConditionEdgeTest {
+    @Test void recordVar(Object record) {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (AssertionError e) {
+            if (record != null) { return; }
+            throw e;
+        }
+    }
+    @Test void classLiteral() {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (AssertionError e) {
+            if (e.getClass() == AssertionError.class) { return; }
+            throw e;
+        }
+    }
+    @Test void newInIfEarlyReturn() {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (AssertionError e) {
+            if (e.getMessage().equals(new String())) { return; }
+            throw e;
+        }
+    }
+    @Test void exprLambdaInIf(List<Integer> xs) {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (AssertionError e) {
+            if (xs.stream().anyMatch(v -> (v > 0))) { return; }
+            throw e;
+        }
+    }
+    @Test void switchArrowReturn(int n) {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (AssertionError e) {
+            switch (n) {
+                case 1 -> { return; }
+                default -> {}
+            }
+            throw e;
+        }
+    }
+    @Test void newInIfConditionalThrow() {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (AssertionError e) {
+            if (e.getMessage().contains(new String())) { throw e; }
+        }
+    }
+    @Test void err404() {
+        given().when().get("/missing").then().statusCode(404).body("code", org.hamcrest.Matchers.equalTo("NF"));
+    }
+}
+EOF
+set +e
+SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --format json \
+  --on-conditional-rethrow fail --sarif "$work/edge-cond.sarif" \
+  -- "$work/ClassifierConditionEdgeTest.java" > "$work/edge-cond.json"
+ec_code=$?
+set -e
+python3 - "$work/edge-cond.json" "$work/edge-cond.sarif" "$ec_code" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+sarif = json.load(open(sys.argv[2]))
+assert int(sys.argv[3]) == 2, f"expected exit 2, got {sys.argv[3]}: {data}"
+cond = [f for f in data["findings"] if f["rule"] == "ra-conditional-assertion-rethrow"]
+assert len(cond) == 6, f"expected 6 conditional rethrow findings, got {data['findings']}"
+assert data["blocking"] == 0, f"none should be misclassified as swallowed block: {data['findings']}"
+res = sarif["runs"][0]["results"]
+assert len(res) == 6 and all(r["ruleId"].rsplit(".", 1)[-1] == "ra-conditional-assertion-rethrow" and r.get("level") == "error" for r in res), res
+PY
+echo "ok   record var, .class, new in if, expr lambda in if, switch arrow, and conditional throw after new classified accurately"
+
+# 27. True nested scopes (block lambda, anonymous class, local class) are still ignored properly
+cat > "$work/NestedScopeClassifyTest.java" <<'EOF'
+package sample;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static io.restassured.RestAssured.given;
+class NestedScopeClassifyTest {
+    @Test void throwInsideLambdaStillSwallowed() {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (RuntimeException | AssertionError e) {
+            Runnable r = () -> { throw e; };
+        }
+    }
+    @Test void throwInsideAnonClassStillSwallowed() {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (RuntimeException | AssertionError e) {
+            Object r = new java.util.ArrayList<List<String>>() { void run() { throw e; } };
+        }
+    }
+    @Test void throwInsideLocalClassStillSwallowed() {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (RuntimeException | AssertionError e) {
+            class Local { void run() { throw e; } }
+        }
+    }
+    @Test void throwInsideLocalRecordStillSwallowed() {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (RuntimeException | AssertionError e) {
+            record LocalRec(int x) { void run() { throw e; } }
+        }
+    }
+    @Test void returnInsideBlockLambdaThenRethrowPasses(List<Integer> xs) {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (RuntimeException | AssertionError e) {
+            xs.forEach(v -> { if (v == null) return; System.out.println(v); });
+            throw e;
+        }
+    }
+    @Test void err404() {
+        given().when().get("/missing").then().statusCode(404).body("code", org.hamcrest.Matchers.equalTo("NF"));
+    }
+}
+EOF
+set +e
+SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --format json \
+  --exclude-rule ra-no-error-case-in-class \
+  -- "$work/NestedScopeClassifyTest.java" > "$work/nested-scope.json"
+ns_code=$?
+set -e
+python3 - "$work/nested-scope.json" "$ns_code" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert int(sys.argv[2]) == 1, f"expected exit 1, got {sys.argv[2]}: {data}"
+swallowed = [f for f in data["findings"] if f["rule"] == "ra-swallowed-assertion-error"]
+assert len(swallowed) == 4, f"expected exactly 4 swallowed (lambda, anon, local class, local record) and 0 for valid rethrow, got {data['findings']}"
+assert len(data["findings"]) == 4, f"unexpected extra findings: {data['findings']}"
+PY
+echo "ok   throws inside block lambdas/anonymous/local classes/records are still blocked while lambda return before rethrow passes"
