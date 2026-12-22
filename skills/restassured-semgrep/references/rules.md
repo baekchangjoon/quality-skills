@@ -17,7 +17,7 @@
 | 규칙 | 냄새 | 잡는 것 | 오탐이 나는 경우 |
 |---|---|---|---|
 | ra-status-only | E1 | 체인이 `.then().statusCode(200);` (중간에 `assertThat()`·`log().$LOG(...)` 포함)로 끝나고, 같은 메서드에 `body(..)`, `extract()`, `jsonPath()`, `as(..)`, `assertThat(..)`, `assertEquals(..)` 가 없음. 204/205/304 (`HttpStatus.SC_NO_CONTENT`/`SC_NOT_MODIFIED`/`NO_CONTENT.value()`, 한정 `is`/`equalTo` 포함)와 느슨한 매처는 제외 | 헬퍼 메서드·공통 `ResponseSpecification` 안에서 본문을 검증할 때 (파일 밖이라 못 봄. `--assert-helpers` 로 헬퍼 이름을 주면 그 헬퍼를 부르는 메서드는 제외), `spec(..)` 이 본문을 검증할 때 |
-| ra-conditional-assertion-rethrow | E7 | `AssertionError`/`AssertionFailedError` catch 안에 `throw` 가 있지만 조건문 등 일부 경로에만 있고 catch 끝에서 무조건 다시 던지지 않음 (`--on-conditional-rethrow fail` 시 종료 코드 2로 차단) | `if/else` 양쪽 분기가 모두 `throw` 하는 경우 |
+| ra-conditional-assertion-rethrow | E7 | `AssertionError`/`AssertionFailedError` catch 안에 `throw` 가 있지만 조건문·조기 `return`/`break`/`continue` 등으로 일부 경로에서 단언 실패가 삼켜질 수 있음. **기존 `block`에서 기본 `warn`으로 완화**되었으며, `--on-conditional-rethrow fail` 로 주면 `error` 수준 표시와 함께 종료 코드 2로 차단 | `if/else` 양쪽 분기가 모두 `throw` 하는 경우 |
 | ra-existence-only-body | E2 | `body(path, notNullValue())`, `not(nullValue())`, `not(empty())`, `not(emptyString())`, `greaterThan(0)` (`Matchers.*`·`org.hamcrest.Matchers.*`·`is(..)` 감싸기 포함) | 서버가 만드는 값(생성 id, 타임스탬프)은 존재 확인 외에 할 게 없을 수 있다. 이 경우 다른 필드 단언이 함께 있으면 숨긴다. |
 | ra-body-contains-string | E5 | `asString().contains(..)`, `body(containsString(..))` (`Matchers.*`·`is(..)`·`containsStringIgnoringCase` 포함), `assertThat(r.asString()).contains(..)` | 본문이 JSON이 아닌 텍스트·HTML일 때 |
 | ra-write-without-follow-up (INFO) | E8 | `post/put/patch/delete(..).then().statusCode(..);` (`assertThat()`·`log().$LOG(...)` 포함)로 끝나고 같은 메서드에 `get(..)`, 본문 단언, `extract()` 가 없음 (`return`·변수 대입은 제외) | 반영 확인을 다른 테스트나 DB 조회로 할 때 |

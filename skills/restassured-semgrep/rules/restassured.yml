@@ -119,10 +119,10 @@ rules:
               try { ... } catch (org.opentest4j.AssertionFailedError $E) { ... throw $X; ... }
           - pattern-not: |
               try { ... } catch (junit.framework.AssertionFailedError $E) { ... throw $X; ... }
-      # Semgrep cannot bind one type of a multi-catch, so multi-catch is matched as text.
-      - patterns:
-          - pattern-regex: 'catch\s*\(\s*(?:final\s+)?(?:(?:[\w.]+\s*\|\s*)+(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\b|(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\s*\|)[^)]*\)\s*\{(?:[^{}]|\{[^{}]*\})*\}'
-          - pattern-not-regex: '(?:[;{}]|\))\s*throw\s+[^;{}]+;'
+      # Semgrep cannot bind one type of a multi-catch, so multi-catch is matched as a
+      # header-only regex (fail-closed regardless of body length or brace nesting).
+      # semgrep_gate.py refines multi-catch bodies with a balanced Java tokenizer.
+      - pattern-regex: 'catch\s*\(\s*(?:final\s+)?(?:[\w.]+\s*\|\s*)+(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\b|catch\s*\(\s*(?:final\s+)?(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\s*\|'
 
   - id: ra-conditional-assertion-rethrow
     languages: [java]
@@ -163,9 +163,36 @@ rules:
               try { ... } catch (junit.framework.AssertionFailedError $E) { $...STMT; throw $Y; }
           - pattern-not: |
               try { ... } catch (junit.framework.AssertionFailedError $E) { throw $Y; }
-      - patterns:
-          - pattern-regex: 'catch\s*\(\s*(?:final\s+)?(?:(?:[\w.]+\s*\|\s*)+(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\b|(?:[\w.]*\.)?(?:AssertionError|AssertionFailedError)\s*\|)[^)]*\)\s*\{(?:[^{}]|\{[^{}]*\})*(?:[;{}]|\))\s*throw\s+[^;{}]+;(?:[^{}]|\{[^{}]*\})*\}'
-          - pattern-not-regex: '(?s)[;{}]\s*throw\s+[^;{}]+;\s*\}\s*\z'
+      - pattern: |
+          try { ... } catch (AssertionError $E) { ... return ...; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (java.lang.AssertionError $E) { ... return ...; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (AssertionFailedError $E) { ... return ...; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (org.opentest4j.AssertionFailedError $E) { ... return ...; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (junit.framework.AssertionFailedError $E) { ... return ...; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (AssertionError $E) { ... continue; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (java.lang.AssertionError $E) { ... continue; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (AssertionFailedError $E) { ... continue; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (org.opentest4j.AssertionFailedError $E) { ... continue; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (junit.framework.AssertionFailedError $E) { ... continue; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (AssertionError $E) { ... break; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (java.lang.AssertionError $E) { ... break; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (AssertionFailedError $E) { ... break; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (org.opentest4j.AssertionFailedError $E) { ... break; ... throw $X; ... }
+      - pattern: |
+          try { ... } catch (junit.framework.AssertionFailedError $E) { ... break; ... throw $X; ... }
 
   - id: ra-hardcoded-bearer-token
     languages: [java]
