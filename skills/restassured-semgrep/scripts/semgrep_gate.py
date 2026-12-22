@@ -54,6 +54,7 @@ DEFAULT_CONFIG = os.path.normpath(os.path.join(HERE, "..", "rules", "restassured
 MAX_ARG_BYTES = 65536
 MAX_BATCH_FILES = 200
 SWALLOWED_ASSERT_RULE = "ra-swallowed-assertion-error"
+SWALLOWED_ASSERT_MSG = "단언 실패(AssertionError)를 catch해 테스트가 실패할 수 없습니다."
 CONDITIONAL_RETHROW_RULE = "ra-conditional-assertion-rethrow"
 CONDITIONAL_RETHROW_MSG = (
     "AssertionError catch 안에 조건부 throw만 있어 일부 경로에서 단언 실패가 삼켜질 수 있습니다."
@@ -660,6 +661,9 @@ def filter_sarif(sarif_path, excluded_rules, error_level, block_rules,
                     if target_rule == CONDITIONAL_RETHROW_RULE:
                         res["message"] = {"text": CONDITIONAL_RETHROW_MSG}
                         res["level"] = "error" if target_rule in force_error_rules else "warning"
+                    elif target_rule == SWALLOWED_ASSERT_RULE:
+                        res["message"] = {"text": SWALLOWED_ASSERT_MSG}
+                        res["level"] = "error"
                 if short_id in excluded_rules:
                     continue
                 if error_level == "error" and short_id not in block_rules:
@@ -963,6 +967,7 @@ def collect(args):
             else:
                 if orig_rule != SWALLOWED_ASSERT_RULE:
                     reclassifications[rkey] = SWALLOWED_ASSERT_RULE
+                    msg = SWALLOWED_ASSERT_MSG
                 rule = SWALLOWED_ASSERT_RULE
                 is_block = True
         force_show = rule in force_error_rules

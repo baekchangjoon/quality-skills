@@ -11,6 +11,9 @@ semgrep="${SEMGREP_BIN:-semgrep}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+echo "== Python unit tests (semgrep_gate.py)"
+python3 -m unittest discover -s "$root/tests" -p "test_*.py" -v
+
 echo "== rule unit tests"
 "$semgrep" --test --metrics=off --disable-version-check "$skill/rules/"
 
