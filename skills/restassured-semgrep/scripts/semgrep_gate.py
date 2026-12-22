@@ -53,7 +53,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = os.path.normpath(os.path.join(HERE, "..", "rules", "restassured.yml"))
 MAX_ARG_BYTES = 65536
 MAX_BATCH_FILES = 200
+SWALLOWED_ASSERT_RULE = "ra-swallowed-assertion-error"
 CONDITIONAL_RETHROW_RULE = "ra-conditional-assertion-rethrow"
+CONDITIONAL_RETHROW_MSG = (
+    "AssertionError catch 안에 조건부 throw만 있어 일부 경로에서 단언 실패가 삼켜질 수 있습니다."
+)
 NOSEMGREP_RULE = "ra-nosemgrep-without-reason"
 RA_IMPORT = re.compile(r"\bio\.restassured\b")
 NOSEMGREP = re.compile(r"nosemgrep")
@@ -68,7 +72,7 @@ RULE_ID_LINE = re.compile(r"^\s*-\s*id\s*:\s*['\"]?([A-Za-z0-9_.-]+)['\"]?\s*(?:
 def git(*args):
     result = subprocess.run(
         ["git", "-c", "core.quotepath=false", *args],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if result.returncode != 0:
         sys.stderr.write(result.stderr)
@@ -184,21 +188,219 @@ def parse_excluded_rules(raw_values, config=None):
     return excluded
 
 
-def _norm_rel(path):
-    raw = urllib.parse.unquote(path)
+def _norm_rel(path, unquote=False):
+    raw = urllib.parse.unquote(path) if unquote else path
     if os.path.isabs(raw):
         raw = os.path.relpath(raw)
     return os.path.normpath(raw).replace(os.sep, "/")
 
 
+def _iter_java_tokens(text, start_pos=0):
+    """Yield (kind, value) tokens from Java source, skipping comments and literals."""
+    n = len(text)
+    i = start_pos
+    while i < n:
+        ch = text[i]
+        if ch.isspace():
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n:
+            nxt = text[i + 1]
+            if nxt == "/":
+                nl = text.find("\n", i + 2)
+                i = n if nl == -1 else nl + 1
+                continue
+            if nxt == "*":
+                end = text.find("*/", i + 2)
+                i = n if end == -1 else end + 2
+                continue
+        if ch == '"':
+            if text[i:i + 3] == '"""':
+                i += 3
+                while i < n:
+                    if text[i] == "\\":
+                        i += 2
+                    elif text[i:i + 3] == '"""':
+                        i += 3
+                        break
+                    else:
+                        i += 1
+            else:
+                i += 1
+                while i < n:
+                    if text[i] == "\\":
+                        i += 2
+                    elif text[i] == '"':
+                        i += 1
+                        break
+                    else:
+                        i += 1
+            yield ("LIT", '"')
+            continue
+        if ch == "'":
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                elif text[i] == "'":
+                    i += 1
+                    break
+                else:
+                    i += 1
+            yield ("LIT", "'")
+            continue
+        if ch == "-" and i + 1 < n and text[i + 1] == ">":
+            yield ("OP", "->")
+            i += 2
+            continue
+        if ch.isalpha() or ch in ("_", "$"):
+            j = i + 1
+            while j < n and (text[j].isalnum() or text[j] in ("_", "$")):
+                j += 1
+            yield ("WORD", text[i:j])
+            i = j
+            continue
+        yield ("PUNCT", ch)
+        i += 1
+
+
+def classify_assertion_catch(source, start_line):
+    """Classify the AssertionError/AssertionFailedError catch starting at/after start_line.
+
+    Returns:
+      'swallowed'     - no real throw statement in the catch body (or unparseable, fail-closed)
+      'unconditional' - catch body ends with a top-level throw and has no early return/break/continue
+      'conditional'   - catch body has a throw, but on a conditional path or after an early exit
+    """
+    lines = source.splitlines(keepends=True)
+    if start_line < 1 or start_line > len(lines):
+        return "swallowed"
+    start_pos = sum(len(lines[k]) for k in range(start_line - 1))
+    tokens = _iter_java_tokens(source, start_pos)
+    found_body = False
+    for kind, val in tokens:
+        if kind != "WORD" or val != "catch":
+            continue
+        # Read catch (...) header
+        try:
+            tk, tv = next(tokens)
+        except StopIteration:
+            return "swallowed"
+        if tv != "(":
+            continue
+        paren = 1
+        header_words = []
+        while paren > 0:
+            try:
+                tk, tv = next(tokens)
+            except StopIteration:
+                return "swallowed"
+            if tv == "(":
+                paren += 1
+            elif tv == ")":
+                paren -= 1
+            elif tk == "WORD":
+                header_words.append(tv)
+        if not any(w in ("AssertionError", "AssertionFailedError") for w in header_words):
+            continue
+        try:
+            tk, tv = next(tokens)
+        except StopIteration:
+            return "swallowed"
+        if tv == "{":
+            found_body = True
+            break
+    if not found_body:
+        return "swallowed"
+
+    # Scan tokens inside the balanced catch { ... } body.
+    depth = 0
+    ignored_scope_depths = []  # depths of nested lambdas / anonymous or local classes
+    pending_ignored_block = False
+    prev_word = ""
+    prev_val = ""
+    has_throw = False
+    has_early_exit = False
+    at_top_stmt_start = True
+    last_top_stmt_is_throw = False
+
+    for kind, val in tokens:
+        if val == "{":
+            if not ignored_scope_depths and depth == 0 and at_top_stmt_start:
+                last_top_stmt_is_throw = False
+                at_top_stmt_start = False
+            if pending_ignored_block:
+                ignored_scope_depths.append(depth)
+                pending_ignored_block = False
+            depth += 1
+            prev_val = val
+            continue
+        if val == "}":
+            depth -= 1
+            if depth < 0:
+                break
+            if ignored_scope_depths and depth == ignored_scope_depths[-1]:
+                ignored_scope_depths.pop()
+            if not ignored_scope_depths and depth == 0:
+                at_top_stmt_start = True
+            prev_val = val
+            continue
+        if ignored_scope_depths:
+            prev_val = val
+            continue
+        if kind == "OP" and val == "->":
+            pending_ignored_block = True
+            prev_val = val
+            continue
+        if kind == "WORD" and val in ("class", "interface", "enum", "record"):
+            pending_ignored_block = True
+        elif val == ")" and prev_word == "new":
+            # Track anonymous class `new Foo(...) { ... }`
+            pending_ignored_block = True
+        if val == ";":
+            pending_ignored_block = False
+            if depth == 0:
+                at_top_stmt_start = True
+            prev_word = ""
+            prev_val = val
+            continue
+        if pending_ignored_block and val not in ("(", ")"):
+            # Single-expression lambda (e.g. `() -> foo()`) rather than `{ ... }`
+            if prev_val == "->":
+                pending_ignored_block = False
+        if depth == 0 and at_top_stmt_start:
+            last_top_stmt_is_throw = (kind == "WORD" and val == "throw")
+            at_top_stmt_start = False
+        if kind == "WORD":
+            if val == "throw":
+                has_throw = True
+            elif val in ("return", "break", "continue"):
+                has_early_exit = True
+            if val == "new":
+                prev_word = "new"
+            elif val not in ("final",):
+                if prev_word != "new":
+                    prev_word = val
+        prev_val = val
+
+    if not has_throw:
+        return "swallowed"
+    if last_top_stmt_is_throw and not has_early_exit:
+        return "unconditional"
+    return "conditional"
+
+
 def filter_sarif(sarif_path, excluded_rules, error_level, block_rules,
-                 scope_lines=None, extra_findings=()):
+                 scope_lines=None, extra_findings=(), reclassifications=None,
+                 force_error_rules=frozenset()):
     if not sarif_path or not os.path.exists(sarif_path):
         return
     has_scope = any(v is not None for v in (scope_lines or {}).values())
-    if not excluded_rules and error_level != "error" and not has_scope and not extra_findings:
+    if (not excluded_rules and error_level != "error" and not has_scope
+            and not extra_findings and not reclassifications and not force_error_rules):
         return
     norm_scope = {_norm_rel(k): v for k, v in (scope_lines or {}).items()}
+    reclass = reclassifications or {}
     tmp_path = None
     try:
         with open(sarif_path, encoding="utf-8") as handle:
@@ -208,22 +410,37 @@ def filter_sarif(sarif_path, excluded_rules, error_level, block_rules,
             kept = []
             for res in run.get("results", []):
                 short_id = res.get("ruleId", "").rsplit(".", 1)[-1]
+                locs = res.get("locations", [])
+                uri_norm = ""
+                start = None
+                end = None
+                if locs:
+                    phys = locs[0].get("physicalLocation", {})
+                    uri = phys.get("artifactLocation", {}).get("uri", "")
+                    uri_norm = _norm_rel(uri, unquote=True)
+                    region = phys.get("region", {})
+                    start = region.get("startLine")
+                    end = region.get("endLine", start)
+                rkey = (uri_norm, start, short_id)
+                if rkey in reclass:
+                    target_rule = reclass[rkey]
+                    if target_rule is None:
+                        continue
+                    short_id = target_rule
+                    res["ruleId"] = target_rule
+                    if target_rule == CONDITIONAL_RETHROW_RULE:
+                        res["message"] = {"text": CONDITIONAL_RETHROW_MSG}
+                        res["level"] = "error" if target_rule in force_error_rules else "warning"
                 if short_id in excluded_rules:
                     continue
                 if error_level == "error" and short_id not in block_rules:
                     continue
-                if has_scope:
-                    locs = res.get("locations", [])
-                    if locs:
-                        phys = locs[0].get("physicalLocation", {})
-                        uri = phys.get("artifactLocation", {}).get("uri", "")
-                        region = phys.get("region", {})
-                        start = region.get("startLine")
-                        end = region.get("endLine", start)
-                        added = norm_scope.get(_norm_rel(uri))
-                        if added is not None and start is not None:
-                            if not added.intersection(range(start, end + 1)):
-                                continue
+                if has_scope and start is not None:
+                    added = norm_scope.get(uri_norm)
+                    if added is not None and not added.intersection(range(start, end + 1)):
+                        continue
+                if short_id in force_error_rules:
+                    res["level"] = "error"
                 kept.append(res)
             run["results"] = kept
         if extra_findings and runs:
@@ -263,7 +480,7 @@ def filter_sarif(sarif_path, excluded_rules, error_level, block_rules,
                 os.unlink(tmp_path)
             except OSError:
                 pass
-        sys.stderr.write(f"semgrep gate: failed to filter SARIF {sarif_path}: {exc}\n")
+        sys.stderr.write(f"semgrep gate: failed to filter SARIF {escape(sarif_path)}: {escape(str(exc))}\n")
         raise SystemExit(2)
 
 
@@ -434,7 +651,9 @@ def run_semgrep(semgrep, config, files, sarif, max_arg_bytes=MAX_ARG_BYTES):
             chunk_sarifs.append(chunk_sarif)
         cmd.append("--")
         cmd.extend(chunk)
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
+        )
         if result.returncode not in (0, 1):
             sys.stderr.write(result.stderr)
             raise SystemExit(2)
@@ -476,18 +695,48 @@ def collect(args):
     if not files:
         return files, findings, excluded, hidden_warnings, parse_warnings
     block_rules = set()
+    force_error_rules = (
+        {CONDITIONAL_RETHROW_RULE} if args.on_conditional_rethrow == "fail" else frozenset()
+    )
+    source_cache = {}
+    reclassifications = {}
     raw_results, parse_warnings = run_semgrep(args.semgrep, config, files, args.sarif)
     for item in raw_results:
         meta = item.get("extra", {}).get("metadata", {})
-        rule = item["check_id"].rsplit(".", 1)[-1]
+        orig_rule = item["check_id"].rsplit(".", 1)[-1]
+        rule = orig_rule
         is_block = meta.get("gate") == "block"
-        force_show = (rule == CONDITIONAL_RETHROW_RULE and args.on_conditional_rethrow == "fail")
+        msg = " ".join(item.get("extra", {}).get("message", "").split())
+        path = os.path.relpath(item["path"]) if os.path.isabs(item["path"]) else item["path"]
+        start, end = item["start"]["line"], item["end"]["line"]
+        if orig_rule in (SWALLOWED_ASSERT_RULE, CONDITIONAL_RETHROW_RULE):
+            if path not in source_cache:
+                try:
+                    with open(path, encoding="utf-8", errors="replace") as handle:
+                        source_cache[path] = handle.read()
+                except OSError:
+                    source_cache[path] = ""
+            verdict = classify_assertion_catch(source_cache[path], start)
+            rkey = (_norm_rel(path), start, orig_rule)
+            if verdict == "unconditional":
+                reclassifications[rkey] = None
+                continue
+            if verdict == "conditional":
+                if orig_rule != CONDITIONAL_RETHROW_RULE:
+                    reclassifications[rkey] = CONDITIONAL_RETHROW_RULE
+                rule = CONDITIONAL_RETHROW_RULE
+                is_block = False
+                msg = CONDITIONAL_RETHROW_MSG
+            else:
+                if orig_rule != SWALLOWED_ASSERT_RULE:
+                    reclassifications[rkey] = SWALLOWED_ASSERT_RULE
+                rule = SWALLOWED_ASSERT_RULE
+                is_block = True
+        force_show = rule in force_error_rules
         if is_block or force_show:
             block_rules.add(rule)
         if rule in excluded:
             continue
-        path = os.path.relpath(item["path"]) if os.path.isabs(item["path"]) else item["path"]
-        start, end = item["start"]["line"], item["end"]["line"]
         added = scope_lines.get(path)
         if added is not None and not added.intersection(range(start, end + 1)):
             continue
@@ -501,7 +750,7 @@ def collect(args):
             "file": path,
             "line": start,
             "end_line": end,
-            "message": " ".join(item.get("extra", {}).get("message", "").split()),
+            "message": msg,
         })
     # A suppression must say which rule and why.
     nosemgrep_findings = []
@@ -521,21 +770,32 @@ def collect(args):
         findings.extend(nosemgrep_findings)
     if args.sarif:
         filter_sarif(args.sarif, excluded, args.error_level, block_rules,
-                     scope_lines=scope_lines, extra_findings=nosemgrep_findings)
+                     scope_lines=scope_lines, extra_findings=nosemgrep_findings,
+                     reclassifications=reclassifications,
+                     force_error_rules=force_error_rules)
     findings.sort(key=lambda f: (f["file"], f["line"], f["rule"]))
     return files, findings, excluded, hidden_warnings, parse_warnings
 
 
 def escape(text):
-    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return str(text).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
 def escape_prop(text):
-    return escape(str(text)).replace(":", "%3A").replace(",", "%2C")
+    return escape(text).replace(":", "%3A").replace(",", "%2C")
+
+
+def md_code(text):
+    cleaned = str(text).replace("\r", " ").replace("\n", " ").replace("|", "\\|")
+    ticks = "`"
+    while ticks in cleaned:
+        ticks += "`"
+    pad = " " if cleaned.startswith("`") or cleaned.endswith("`") else ""
+    return f"{ticks}{pad}{cleaned}{pad}{ticks}"
 
 
 def report(files, findings, fmt, excluded=frozenset(), hidden_warnings=0,
-           error_level="warn", parse_warnings=()):
+           error_level="warn", parse_warnings=(), on_conditional_rethrow="warn"):
     blocking = [f for f in findings if f["level"] == "block"]
     unscanned_files = sorted({w["file"] for w in parse_warnings})
     extras = []
@@ -547,7 +807,9 @@ def report(files, findings, fmt, excluded=frozenset(), hidden_warnings=0,
         extras.append(f"{len(unscanned_files)} unscanned files")
     suffix = f" ({'; '.join(extras)})" if extras else ""
     for w in parse_warnings:
-        sys.stderr.write(f"semgrep warning ({w['type']}): {w['file']}: {w['message']}\n")
+        sys.stderr.write(
+            f"semgrep warning ({escape(w['type'])}): {escape(w['file'])}: {escape(w['message'])}\n"
+        )
     if fmt == "json":
         payload = {"files": files, "findings": findings, "blocking": len(blocking)}
         if parse_warnings:
@@ -559,7 +821,11 @@ def report(files, findings, fmt, excluded=frozenset(), hidden_warnings=0,
         return
     if fmt == "github":
         for f in findings:
-            kind = "error" if f["level"] == "block" else "warning"
+            is_error = (
+                f["level"] == "block"
+                or (on_conditional_rethrow == "fail" and f["rule"] == CONDITIONAL_RETHROW_RULE)
+            )
+            kind = "error" if is_error else "warning"
             print(f"::{kind} file={escape_prop(f['file'])},line={f['line']},endLine={f['end_line']},"
                   f"title={escape_prop('semgrep ' + f['rule'])}::{escape(f['message'])}")
         for w in parse_warnings:
@@ -574,17 +840,18 @@ def report(files, findings, fmt, excluded=frozenset(), hidden_warnings=0,
                 if error_level == "error":
                     out.write(f"- 보고 수준: `error` (숨긴 경고 {hidden_warnings}건)\n")
                 if excluded:
-                    out.write(f"- 제외한 규칙: `{', '.join(sorted(excluded))}`\n")
+                    out.write(f"- 제외한 규칙: {md_code(', '.join(sorted(excluded)))}\n")
                 if unscanned_files:
                     out.write(f"- 검사 못한 파일 {len(unscanned_files)}개: "
-                              f"`{', '.join(unscanned_files)}`\n")
+                              f"{', '.join(md_code(p) for p in unscanned_files)}\n")
                 if error_level == "error" or excluded or unscanned_files:
                     out.write("\n")
                 if findings:
                     out.write("| 수준 | 규칙 | 위치 | 내용 |\n|---|---|---|---|\n")
                     for f in findings:
-                        msg = f["message"].replace("|", "\\|")
-                        out.write(f"| {f['level']} | {f['rule']} | {f['file']}:{f['line']} | {msg} |\n")
+                        msg = f["message"].replace("|", "\\|").replace("\n", " ")
+                        loc = md_code(f"{f['file']}:{f['line']}")
+                        out.write(f"| {f['level']} | {f['rule']} | {loc} | {msg} |\n")
     else:
         for f in findings:
             print(f"{f['level']:5} {f['rule']} {f['file']}:{f['line']} {f['message']}")
@@ -621,7 +888,8 @@ def main():
     files, findings, excluded, hidden_warnings, parse_warnings = collect(args)
     report(files, findings, args.format, excluded=excluded,
            hidden_warnings=hidden_warnings, error_level=args.error_level,
-           parse_warnings=parse_warnings)
+           parse_warnings=parse_warnings,
+           on_conditional_rethrow=args.on_conditional_rethrow)
     if args.on_parse_error == "fail" and parse_warnings:
         return 2
     if args.on_conditional_rethrow == "fail" and any(

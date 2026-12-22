@@ -353,15 +353,16 @@ class SwallowTest {
     }
 
     @Test
-    void multiCatchRethrowWithBlock(boolean verbose) {
+    void multiCatchNestedBracesAndSlf4j(boolean a, boolean b) {
         try {
             given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
-        // ok: ra-swallowed-assertion-error, ra-conditional-assertion-rethrow
+        // ruleid: ra-swallowed-assertion-error
         } catch (IllegalStateException | AssertionError e) {
-            if (verbose) {
-                System.out.println(e);
+            if (a) {
+                if (b) {
+                    System.out.println("x {}");
+                }
             }
-            throw e;
         }
     }
 
@@ -376,15 +377,13 @@ class SwallowTest {
     }
 
     @Test
-    void multiCatchConditionalRethrow(boolean strict) {
+    void multiCatchCommentedOutThrow() {
         try {
             given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
-        // ruleid: ra-conditional-assertion-rethrow
+        // ruleid: ra-swallowed-assertion-error
         } catch (IllegalStateException | AssertionError e) {
-            if (strict) {
-                throw e;
-            }
-            System.out.println("ignored");
+            /* old; throw e; */
+            System.out.println(e);
         }
     }
 
@@ -398,6 +397,34 @@ class SwallowTest {
                 throw e;
             }
             System.out.println("ignored");
+        }
+    }
+
+    @Test
+    void conditionalRethrowEarlyReturn(boolean ignore) {
+        // ruleid: ra-conditional-assertion-rethrow
+        try {
+            given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+        } catch (AssertionError e) {
+            if (ignore) {
+                return;
+            }
+            throw e;
+        }
+    }
+
+    @Test
+    void conditionalRethrowContinue() {
+        for (int n = 0; n < 3; n++) {
+            // ruleid: ra-conditional-assertion-rethrow
+            try {
+                given().when().get("/users").then().statusCode(200).body("size()", equalTo(2));
+            } catch (AssertionError e) {
+                if (n < 2) {
+                    continue;
+                }
+                throw e;
+            }
         }
     }
 

@@ -47,8 +47,8 @@ python3 scripts/semgrep_gate.py --format json --all > semgrep-findings.json
 - `--exclude-rule ID`: 제외할 규칙 이름(반복 지정하거나 쉼표로 구분, 예: `--exclude-rule ra-no-error-case-in-class,ra-status-only`). 점으로 구분된 전체 Semgrep `check_id` 를 넘겨도 마지막 토큰(짧은 규칙 이름)만 비교한다. 원본 `rules/restassured.yml` 을 수정하지 않고 결과·종료 코드·SARIF에서 모두 제외한다. 로컬 `--config` 규칙 파일에 없는 이름(오타 포함)을 넘기면 종료 코드 2로 실패하며, 레지스트리 설정(`p/...`)처럼 로컬 경로가 아닌 `--config` 에서는 미검증 경고를 stderr에 남기고 넘어간다. `ra-status-only` 를 `--assert-helpers` 와 함께 제외하거나 `ra-nosemgrep-without-reason` 을 제외할 때도 그대로 동작한다.
 - `--error-level LEVEL`: 표시 수준 필터다. `warn`(기본값)은 차단(`block`/error)과 경고를 모두 보여 주고, `error` 는 차단 규칙만 보여 준다(종료 코드는 항상 차단 규칙 발견 여부로 결정되며 바뀌지 않는다). SARIF에도 `--scope`, `--exclude-rule`, `--error-level`(모두 `metadata.gate` 기준)과 `ra-nosemgrep-without-reason` 이 반영되어 작업 요약과 일치한다.
 - `--on-parse-error MODE`: Semgrep이 파싱 실패·타임아웃 등 비-error 경고를 내거나 파일을 건너뛴 경우 동작을 고른다. `warn`(기본값)은 stderr·GitHub 경고와 작업 요약의 `검사 못한 파일 N개`로 알리고 계속 진행하며, `fail` 은 동일하게 알린 뒤 종료 코드 2로 실패한다.
-- `--on-conditional-rethrow MODE`: `AssertionError` catch 안에 조건부 `throw`만 있는 경우(`ra-conditional-assertion-rethrow`) 동작을 고른다. `warn`(기본값)은 경고로만 보고하고, `fail` 은 `--error-level error`에서도 숨기지 않고 종료 코드 2로 실패한다.
-- 종료 코드: 0 통과, 1 차단(block) 규칙 발견, 2 도구 오류(Semgrep 없음·규칙 오류·알 수 없는 `--exclude-rule`·SARIF 처리 실패·`--on-parse-error fail`·`--on-conditional-rethrow fail`). 2는 "문제 없음"이 아니다.
+- `--on-conditional-rethrow MODE`: `AssertionError` catch 안에 조건부 `throw` 나 조기 `return`/`break`/`continue` 가 있는 경우(`ra-conditional-assertion-rethrow`) 동작을 고른다. `warn`(기본값, 기존 `block`에서 완화)은 경고로만 보고하고, `fail` 은 `--error-level error`에서도 `error` 수준으로 표시(SARIF 포함)하고 종료 코드 2로 실패한다.
+- 종료 코드: 0 통과, 1 차단(block) 규칙 발견, 2 도구 오류 또는 정책 실패(Semgrep 없음·규칙 오류·알 수 없는 `--exclude-rule`·SARIF 처리 실패·`--on-parse-error fail`·`--on-conditional-rethrow fail`). 차단 발견(1)과 `fail` 정책(2)이 겹치면 2가 우선한다. 2는 "문제 없음"이 아니다.
 - 출력 한 줄 = `수준 규칙 파일:줄 메시지`. 줄 번호는 Semgrep 관례대로 **식이 시작하는 줄**이다. 여러 줄 체인이면 `given()` 줄을 가리킨다.
 
 ## 2. 결과 읽고 고치기

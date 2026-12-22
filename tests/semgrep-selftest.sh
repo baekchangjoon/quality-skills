@@ -453,3 +453,228 @@ echo "ok   run_semgrep chunking merges JSON and SARIF across batches"
 diff -u "$skill/rules/restassured.yml" "$skill/assets/reusable-workflows/actions/restassured-semgrep/rules/restassured.yml"
 diff -u "$skill/scripts/semgrep_gate.py" "$skill/assets/reusable-workflows/actions/restassured-semgrep/scripts/semgrep_gate.py"
 echo "ok   reusable-workflows copies match canonical rule and gate script"
+
+# 19 & 20. Long (250-line) multi-catch, nested braces + SLF4J {}, commented throw -> all caught as block
+python3 - "$work/LongMultiCatchTest.java" <<'PY'
+import sys
+lines = [
+    "package sample;",
+    "import org.junit.jupiter.api.Test;",
+    "import static io.restassured.RestAssured.given;",
+    "class LongMultiCatchTest {",
+    "    @Test void longSwallow() {",
+    "        try {",
+    '            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));',
+    "        } catch (RuntimeException | AssertionError e) {",
+]
+for i in range(250):
+    lines.append(f'            System.out.println("step {i}");')
+lines += [
+    "        }",
+    "    }",
+    "    @Test void nestedSlf4j(boolean a, boolean b) {",
+    "        try {",
+    '            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));',
+    "        } catch (RuntimeException | AssertionError e) {",
+    "            if (a) { if (b) { System.out.println(\"x {}\"); } }",
+    "        }",
+    "    }",
+    "    @Test void commentedThrow() {",
+    "        try {",
+    '            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));',
+    "        } catch (RuntimeException | AssertionError e) {",
+    "            /* old; throw e; */",
+    "            System.out.println(e);",
+    "        }",
+    "    }",
+    "    @Test void err404() {",
+    '        given().when().get("/missing").then().statusCode(404).body("code", org.hamcrest.Matchers.equalTo("NF"));',
+    "    }",
+    "}",
+]
+open(sys.argv[1], "w", encoding="utf-8").write("\n".join(lines) + "\n")
+PY
+set +e
+SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --format json \
+  -- "$work/LongMultiCatchTest.java" > "$work/long-mc.json"
+lmc_code=$?
+set -e
+python3 - "$work/long-mc.json" "$lmc_code" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert int(sys.argv[2]) == 1, f"expected exit 1, got {sys.argv[2]}"
+swallowed = [f for f in data["findings"] if f["rule"] == "ra-swallowed-assertion-error"]
+assert len(swallowed) == 3, f"expected 3 swallowed multi-catches (250-line, nested, commented), got {data['findings']}"
+PY
+echo "ok   250-line multi-catch, nested braces + SLF4J {}, and commented throw are blocked"
+
+# 21. Valid multi-catch unconditional rethrows (comment before throw, {0} message, block before throw) pass cleanly
+cat > "$work/ValidMultiCatchRethrowTest.java" <<'EOF'
+package sample;
+import org.junit.jupiter.api.Test;
+import static io.restassured.RestAssured.given;
+class ValidMultiCatchRethrowTest {
+    @Test void commentBeforeThrow() {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (RuntimeException | AssertionError e) {
+            System.out.println(e); // rethrow
+            throw e;
+        }
+    }
+    @Test void bracesInThrowMsg() {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (RuntimeException | AssertionError e) {
+            // report then fail
+            throw new AssertionError("id {0}", e);
+        }
+    }
+    @Test void blockThenThrow(boolean v) {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (RuntimeException | AssertionError e) {
+            if (v) { System.out.println("x {}"); }
+            throw e;
+        }
+    }
+    @Test void err404() {
+        given().when().get("/missing").then().statusCode(404).body("code", org.hamcrest.Matchers.equalTo("NF"));
+    }
+}
+EOF
+set +e
+SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --format json \
+  --sarif "$work/valid-mc.sarif" -- "$work/ValidMultiCatchRethrowTest.java" > "$work/valid-mc.json"
+vmc_code=$?
+set -e
+python3 - "$work/valid-mc.json" "$work/valid-mc.sarif" "$vmc_code" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+sarif = json.load(open(sys.argv[2]))
+assert int(sys.argv[3]) == 0, f"valid rethrows should exit 0, got {sys.argv[3]}: {data}"
+assert data["findings"] == [], f"expected 0 findings, got {data['findings']}"
+assert all(len(r["results"]) == 0 for r in sarif["runs"]), f"expected 0 SARIF results, got {sarif['runs'][0]['results']}"
+PY
+echo "ok   valid multi-catch unconditional rethrows (comments, {0}, nested blocks) pass in JSON and SARIF"
+
+# 22. Early return, continue, and multi-catch else-throw classified as conditional rethrow (and error level in fail mode)
+cat > "$work/EarlyExitRethrowTest.java" <<'EOF'
+package sample;
+import org.junit.jupiter.api.Test;
+import static io.restassured.RestAssured.given;
+class EarlyExitRethrowTest {
+    @Test void earlyReturn(boolean a) {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (AssertionError e) {
+            if (a) return;
+            throw e;
+        }
+    }
+    @Test void earlyContinue() {
+        for (int n = 0; n < 3; n++) {
+            try {
+                given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+            } catch (AssertionError e) {
+                if (n < 2) continue;
+                throw e;
+            }
+        }
+    }
+    @Test void multiCatchElseThrow(boolean a) {
+        try {
+            given().when().get("/a").then().statusCode(200).body("id", org.hamcrest.Matchers.equalTo(1));
+        } catch (RuntimeException | AssertionError e) {
+            if (a) System.out.println(e); else throw e;
+        }
+    }
+    @Test void err404() {
+        given().when().get("/missing").then().statusCode(404).body("code", org.hamcrest.Matchers.equalTo("NF"));
+    }
+}
+EOF
+set +e
+SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --format github \
+  --error-level error --on-conditional-rethrow fail --sarif "$work/early-exit.sarif" \
+  -- "$work/EarlyExitRethrowTest.java" > "$work/early-exit.gh"
+ee_code=$?
+set -e
+python3 - "$work/early-exit.gh" "$work/early-exit.sarif" "$ee_code" <<'PY'
+import json, sys
+gh = open(sys.argv[1]).read().splitlines()
+sarif = json.load(open(sys.argv[2]))
+assert int(sys.argv[3]) == 2, f"expected exit 2, got {sys.argv[3]}"
+assert len(gh) == 3 and all(line.startswith("::error ") for line in gh), f"expected 3 ::error annotations, got {gh}"
+res = sarif["runs"][0]["results"]
+assert len(res) == 3, f"expected 3 SARIF results, got {len(res)}: {res}"
+assert all(r["ruleId"].rsplit(".", 1)[-1] == "ra-conditional-assertion-rethrow" and r.get("level") == "error" for r in res), res
+PY
+echo "ok   early return, continue, and multi-catch else-throw emit ::error and SARIF error in fail mode"
+
+# 23. %0A filename injection prevention + real Semgrep syntax error parse warning
+inj_file="$work/x%0A::warning::INJECTED.java"
+cat > "$inj_file" <<'EOF'
+import static io.restassured.RestAssured.given;
+class Broken {
+    void outer() {
+        @Test void inner() { given().when().get("/a").then(); }
+    }
+}
+EOF
+inj_summary="$work/inj-summary.md"
+set +e
+GITHUB_STEP_SUMMARY="$inj_summary" SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" \
+  --format github --on-parse-error fail -- "$inj_file" > "$work/inj.out" 2> "$work/inj.err"
+inj_code=$?
+set -e
+python3 - "$inj_code" "$work/inj.err" "$inj_summary" <<'PY'
+import sys
+assert int(sys.argv[1]) == 2, f"real parse error with --on-parse-error fail should exit 2, got {sys.argv[1]}"
+err = open(sys.argv[2]).read()
+summary = open(sys.argv[3]).read()
+assert not any(line.startswith("::warning::INJECTED") for line in err.splitlines()), f"workflow command injected into stderr:\n{err}"
+assert "검사 못한 파일 1개" in summary, f"summary missing unscanned file count:\n{summary}"
+PY
+echo "ok   %0A filename cannot inject workflow commands and real Semgrep parse errors trigger exit 2"
+
+# 24. Non-UTF-8 (EUC-KR) file in PR diff does not crash with UnicodeDecodeError
+euc_repo="$work/euc-repo"
+mkdir -p "$euc_repo/src/test/java/api"
+(
+  cd "$euc_repo"
+  git init -q -b main
+  git config user.email t@e.com
+  git config user.name t
+  echo "init" > README.md
+  git add .
+  git commit -q -m base
+  git checkout -q -b pr
+)
+python3 - "$euc_repo/src/test/java/api/EucKrApiIT.java" <<'PY'
+import sys
+src = (
+    "package api;\n"
+    "// 한글 주석 EUC-KR 인코딩\n"
+    "import org.junit.jupiter.api.Test;\n"
+    "import static io.restassured.RestAssured.given;\n"
+    "class EucKrApiIT {\n"
+    '    @Test void bad() { given().when().delete("/euc/1").then(); }\n'
+    "}\n"
+)
+open(sys.argv[1], "wb").write(src.encode("euc-kr"))
+PY
+(cd "$euc_repo" && git add . && git commit -q -m "add euc-kr file")
+set +e
+(cd "$euc_repo" && SEMGREP_BIN="$semgrep" python3 "$skill/scripts/semgrep_gate.py" --base main --format json) > "$work/euc.json" 2> "$work/euc.err"
+euc_code=$?
+set -e
+python3 - "$work/euc.json" "$work/euc.err" "$euc_code" <<'PY'
+import json, sys
+err = open(sys.argv[2]).read()
+assert "UnicodeDecodeError" not in err and "Traceback" not in err, f"EUC-KR crashed:\n{err}"
+data = json.load(open(sys.argv[1]))
+assert int(sys.argv[3]) == 1, f"expected exit 1 (blocking finding), got {sys.argv[3]}"
+assert any(f["rule"] == "ra-then-without-assertion" for f in data["findings"]), data
+PY
+echo "ok   EUC-KR non-UTF-8 file in PR diff scans cleanly without UnicodeDecodeError"
