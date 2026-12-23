@@ -1,0 +1,66 @@
+{
+  "test_name": "shop-order-flow",
+  "base_url": "https://api.example.com",
+  "common_headers": {
+    "Accept": "application/json"
+  },
+  "common_query_params": {
+    "version": "v1",
+    "locale": "ko"
+  },
+  "default_body": null,
+  "peak_users": 100,
+  "ramp_up": "30s",
+  "steady_state": "5m",
+  "ramp_down": "30s",
+  "p95_threshold": 2000,
+  "error_rate_threshold": 0.01,
+  "auth_type": "jwt",
+  "auth_endpoint": "/api/auth/login",
+  "token_path": "data.token",
+  "token_prefix": "Bearer",
+  "business_flow": [
+    {
+      "name": "list products",
+      "method": "GET",
+      "endpoint": "/api/products",
+      "expected_status": 200,
+      "think_time": 1
+    },
+    {
+      "name": "create order",
+      "method": "POST",
+      "endpoint": "/api/orders",
+      "expected_status": 201,
+      "body": {
+        "sku": "A-1",
+        "quantity": 2
+      },
+      "think_time": 1,
+      "extract": {
+        "var": "orderId",
+        "path": "id"
+      }
+    },
+    {
+      "name": "cancel order",
+      "method": "DELETE",
+      "endpoint": "/api/orders/1",
+      "expected_status": 204,
+      "think_time": 1
+    }
+  ],
+  "use_test_data": true,
+  "test_data_file": "users.csv",
+  "csv_columns": "username,password",
+  "select_mode": "sequential",
+  "cleanup_enabled": true,
+  "cleanup_description": "delete test orders",
+  "cleanup_steps": [
+    {
+      "name": "purge test orders",
+      "method": "DELETE",
+      "endpoint": "/api/test/orders"
+    }
+  ]
+}
