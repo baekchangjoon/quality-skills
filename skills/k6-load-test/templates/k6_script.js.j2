@@ -167,18 +167,16 @@ export default function (data) {
     const t0 = Date.now();
 {% if step.method in ('POST', 'PUT', 'PATCH') and step.body is defined %}
     const body = JSON.stringify({{ step.body | tojson }});
-    const res = http.{{ step.method | lower }}(
+{% else %}
+    const body = null;
+{% endif %}
+    // http.request takes (method, url, body, params) for every method, so headers are always sent
+    const res = http.request(
+      '{{ step.method | upper }}',
       buildUrl('{{ step.endpoint }}'),
       body,
       { headers, tags: { name: '{{ step.name | replace(" ", "_") }}' } }
     );
-{% else %}
-    const res = http.{{ step.method | lower }}(
-      buildUrl('{{ step.endpoint }}'),
-      null,
-      { headers, tags: { name: '{{ step.name | replace(" ", "_") }}' } }
-    );
-{% endif %}
     responseTime.add(Date.now() - t0, { step: '{{ step.name }}' });
 
     const ok = check(res, {
@@ -215,18 +213,16 @@ export function teardown(data) {
   // Cleanup step: {{ step.name }}
   {
 {% if step.body is defined %}
-    const res = http.{{ step.method | lower }}(
-      buildUrl('{{ step.endpoint }}'),
-      JSON.stringify({{ step.body | tojson }}),
-      { headers, tags: { name: 'teardown_{{ step.name | replace(" ", "_") }}' } }
-    );
+    const body = JSON.stringify({{ step.body | tojson }});
 {% else %}
-    const res = http.{{ step.method | lower }}(
+    const body = null;
+{% endif %}
+    const res = http.request(
+      '{{ step.method | upper }}',
       buildUrl('{{ step.endpoint }}'),
-      null,
+      body,
       { headers, tags: { name: 'teardown_{{ step.name | replace(" ", "_") }}' } }
     );
-{% endif %}
     check(res, { '{{ step.name }} cleanup: status < 400': (r) => r.status < 400 });
   }
 {% endfor %}
