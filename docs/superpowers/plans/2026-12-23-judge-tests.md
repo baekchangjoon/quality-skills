@@ -54,7 +54,7 @@
 
 ### Task 1: 수용 시험과 시험용 저장소 (바깥 고리, 실패 상태로 시작)
 
-**REQ-IDs:** REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-026, REQ-027
+**REQ-IDs:** REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-026, REQ-027, REQ-028
 
 **Files:**
 - Create: `tests/judge-fixtures/repo/src/main/java/demo/OwnerController.java`
@@ -142,6 +142,8 @@
 | `test_req_026_evidence_file_outside` | `evidence.file`이 `../outside/Secret.java` | `dropped`(이유에 `저장소 밖의 경로`), 출력에 `TOPSECRET` 없음 |
 | `test_req_026_symlink_outside` | 사본 안에 `src/main/java/demo/Link.java` → 밖의 `Secret.java` 심볼릭 링크를 만들고 그것을 `product.file`로 댐 | 위와 같음 |
 | `test_req_026_scope_outside` | `scope.files`에 `../outside/Secret.java` | `unchecked_files`에 그 경로와 이유, 출력에 `TOPSECRET` 없음 |
+| `test_req_028_out_of_scope_entry` | 범위는 `OwnerApiIT.java`뿐인데 `FormsIT.java`의 판정이 섞임 | 그 판정은 `dropped`(이유에 `범위 밖`) |
+| `test_req_028_empty_scope_is_not_judged` | `scope.files`가 비고 판정이 하나 | 종료 2 |
 | `test_req_027_evidence_file` | `evidence.file`이 `ApiSupport.java`, 줄과 글이 맞음 | 지적이 남음 |
 | `test_req_027_evidence_file_missing` | 같은 항목에서 `evidence.file`을 뺌 | `cannot-judge` |
 
@@ -178,7 +180,7 @@ git commit -m "test(judge-tests): add acceptance cases and fixture repo (red)"
 
 ### Task 2: `judge_report.py` — 읽기, 형식 확인, 근거 검증
 
-**REQ-IDs:** REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-016, REQ-026, REQ-027
+**REQ-IDs:** REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-016, REQ-026, REQ-027, REQ-028
 
 **Files:**
 - Create: `skills/judge-tests/scripts/judge_report.py`

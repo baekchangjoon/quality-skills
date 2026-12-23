@@ -8,7 +8,8 @@ It only does the parts that must be the same on every run:
   1. Read:     each input file holds one run result (a ```json fenced block or
                bare JSON). Unreadable input ends with exit 2.
   2. Shape:    an entry with a missing field, a wrong type or an unknown value is
-               dropped. A path that points outside --root is never opened.
+               dropped, and so is an entry for a file that is not in scope.files.
+               A path that points outside --root is never opened.
   3. Evidence: the test method must be declared in its file, and the quoted test
                line and product line must be in the files (within 2 lines). A
                finding whose evidence is wrong becomes "cannot-judge".
@@ -350,6 +351,9 @@ def verify_run(run, root, product_roots, run_number=1):
         outside = [field for field, holder in located if inside_root(root, holder["file"]) is None]
         if outside:
             drop(item, "저장소 밖의 경로: " + ", ".join(outside))
+            continue
+        if item["file"] not in scope_files:
+            drop(item, "범위 밖의 파일: scope.files에 없다")
             continue
         key = (item["file"], method_name(item["test"]))
         if key in seen:
