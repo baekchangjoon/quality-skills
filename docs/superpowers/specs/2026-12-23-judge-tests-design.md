@@ -206,7 +206,7 @@ python3 scripts/judge_report.py run1.json [run2.json ...] [--root DIR]
 | 코드 | 뜻 |
 |---|---|
 | 0 | 보고서를 만들었다. 지적이 있어도 0이다(권고) |
-| 2 | 입력을 읽지 못했거나, 판정된 테스트가 0개다(`--allow-empty`가 없을 때). 판정된 테스트는 합친 결과에서 `guards`, `does-not-guard`, `untestable`인 것과 `refuted`로 옮겨진 것이다. `cannot-judge`, `disputed`, `missing`은 세지 않는다 |
+| 2 | 입력을 읽지 못했거나, 옵션이 틀렸거나(`--root`가 폴더가 아님, `--min-agree`가 범위 밖, `--product-root`가 저장소 밖), 출력 파일을 쓰지 못했거나, 판정된 테스트가 0개다(`--allow-empty`가 없을 때). 판정된 테스트는 합친 결과에서 `guards`, `does-not-guard`, `untestable`인 것과 `refuted`로 옮겨진 것이다. `cannot-judge`, `disputed`, `missing`은 세지 않는다 |
 
 지적이 있다는 이유로 실패하는 종료 코드는 두지 않는다(5.8).
 

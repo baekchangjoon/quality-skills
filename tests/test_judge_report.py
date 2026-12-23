@@ -100,6 +100,16 @@ class FindTestMethodsTest(unittest.TestCase):
                   '  String b = "unterminated\n  @Test\n  void real() {}\n}\n')
         self.assertEqual(jr.find_test_methods(source, ".java"), [("real", 7)])
 
+    def test_annotation_after_a_modifier(self):
+        source = ('class A {\n  @Test public @SuppressWarnings("unchecked") void first() {}\n'
+                  '  @ParameterizedTest\n  public static @ValueSource(strings = {"a"}) void second(String s) {}\n}\n')
+        self.assertEqual(jr.find_test_methods(source, ".java"), [("first", 2), ("second", 4)])
+
+    def test_escaped_quotes_inside_a_text_block(self):
+        source = ('class A {\n  String a = """\n    \\""" @Test void fake() {}\n    """;\n'
+                  '  @Test\n  void real() {}\n}\n')
+        self.assertEqual(jr.find_test_methods(source, ".java"), [("real", 6)])
+
     def test_annotation_on_a_field_is_not_a_method(self):
         self.assertEqual(jr.find_test_methods("class A {\n  @Test int x = 1;\n  void later() {}\n}\n", ".java"), [])
 
@@ -127,6 +137,9 @@ class PathTest(unittest.TestCase):
         self.assertTrue(jr.is_test_code("src/main/java/demo/it/Service.java", set(), []))
         self.assertFalse(jr.is_test_code("src/main/java/demo/it/Service.java", set(), ["src/main"]))
         self.assertTrue(jr.is_test_code("src/mainline/A.java", set(), ["src/main"]))
+        for whole in (".", "./"):
+            self.assertFalse(jr.is_test_code("src/test/java/api/ApiSupport.java", set(), [whole]))
+            self.assertTrue(jr.is_test_code("a/B.java", {"a/B.java"}, [whole]))
 
     def test_req_026_never_opens_outside_root(self):
         """REQ-026: no file outside --root is opened while verifying or looking for missing verdicts."""
@@ -240,6 +253,26 @@ class MergeTest(unittest.TestCase):
             verdicts = {item["file"]: item["verdict"] for item in report["tests"]}
             self.assertEqual(verdicts, {IT: "guards", twin: "does-not-guard"})
 
+    def test_null_fields_the_verdict_does_not_use_are_ignored(self):
+        guards = dict(good_entry("guards"), product={"file": None, "line": None, "text": None},
+                      evidence={"file": None})
+        verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [guards]}, ROOT, [])
+        self.assertEqual(dropped, [])
+        self.assertEqual(verified[0]["verdict"], "guards")
+
+    def test_unread_that_is_not_a_list_is_ignored(self):
+        for value in (True, 1, "x", {"file": "a"}):
+            run = raw_run("guards")
+            run["unread"] = value
+            self.assertEqual(jr.build_report([run], ROOT, 1, [])["unread"], [])
+
+    def test_unread_file_with_unknown_extension_is_listed_once(self):
+        run = raw_run("guards", files=[IT, "pytests/test_sample.py"])
+        run["unread"] = [{"file": "pytests/test_sample.py", "reason": "프로필 없음"}]
+        report = jr.build_report([run], ROOT, 1, [])
+        self.assertEqual(report["unread"], [{"file": "pytests/test_sample.py", "reason": "프로필 없음"}])
+        self.assertEqual(report["unchecked_files"], [])
+
     def test_unread_is_normalized_deduplicated_and_sorted(self):
         first, second = raw_run("guards"), raw_run("guards")
         first["unread"] = [{"file": "./b/B.java", "reason": "프로필 없음"}, "junk", {"file": "a/A.java"}]
@@ -275,6 +308,22 @@ class MainTest(unittest.TestCase):
         code, _, err = self.run_main([raw_run("guards")], "--product-root", "../elsewhere")
         self.assertEqual(code, 2)
         self.assertIn("--product-root", err)
+
+    def test_root_that_is_not_a_folder_is_refused(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = os.path.join(work, "run.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(raw_run("guards"), handle)
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = jr.main([path, "--root", os.path.join(work, "nope"), "--allow-empty"])
+        self.assertEqual(code, 2)
+        self.assertIn("--root", err.getvalue())
+
+    def test_unwritable_output_path_is_exit_2(self):
+        code, _, err = self.run_main([raw_run("guards")], "--out-md", os.path.join(ROOT, "no-such-dir", "o.md"))
+        self.assertEqual(code, 2)
+        self.assertIn("judge_report:", err)
 
     def test_summary_line(self):
         with tempfile.TemporaryDirectory() as work:

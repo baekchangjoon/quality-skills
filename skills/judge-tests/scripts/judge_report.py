@@ -24,7 +24,7 @@ Usage:
                   [--product-root DIR ...] [--allow-empty]
 
 Exit codes: 0 report written (findings never fail the run: verdicts are advisory),
-2 unreadable input, bad option, or no test was judged (unless --allow-empty).
+2 unreadable input, bad option, unwritable output path, or no test was judged (unless --allow-empty).
 Works on Python 3.8+, standard library only.
 """
 import argparse
@@ -50,6 +50,8 @@ JAVA_TEST_ANNOTATION_RE = re.compile(
     r"@(?:[A-Za-z_]\w*\s*\.\s*)*(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b")
 JAVA_ANNOTATION_NAME_RE = re.compile(r"@\s*[A-Za-z_][\w.]*")
 JAVA_METHOD_NAME_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*\(")
+JAVA_MODIFIER_RE = re.compile(
+    r"(?:public|protected|private|static|final|abstract|synchronized|strictfp|default|native)\b")
 
 
 # ---- reading a run -----------------------------------------------------------
@@ -111,7 +113,7 @@ def is_test_code(path, scope_files, product_roots):
         return True
     if product_roots:
         roots = [normalize_path(item).rstrip("/") for item in product_roots]
-        return not any(path == item or path.startswith(item + "/") for item in roots)
+        return not any(item == "." or path == item or path.startswith(item + "/") for item in roots)
     return any(part in TEST_DIR_NAMES for part in path.split("/")[:-1])
 
 
@@ -137,8 +139,10 @@ def blank_java(source):
             out.append(blank(source[index:end]))
             index = end
         elif source.startswith('"""', index):
-            end = source.find('"""', index + 3)
-            end = size if end < 0 else end + 3
+            end = index + 3
+            while end < size and not source.startswith('"""', end):
+                end += 2 if source[end] == "\\" else 1
+            end = min(end + 3, size)
             out.append(blank(source[index:end]))
             index = end
         elif source[index] in "\"'":
@@ -178,14 +182,14 @@ def find_java_tests(source):
     found, seen = [], set()
     for match in JAVA_TEST_ANNOTATION_RE.finditer(text):
         index = match.end()
-        while True:  # the annotation's own arguments, then any further annotations
+        while True:  # the annotation's own arguments, then any further annotations and modifiers
             while index < len(text) and text[index].isspace():
                 index += 1
             if index < len(text) and text[index] == "(":
                 index = skip_parentheses(text, index)
                 continue
-            name = JAVA_ANNOTATION_NAME_RE.match(text, index)
-            if name:
+            name = JAVA_ANNOTATION_NAME_RE.match(text, index) or JAVA_MODIFIER_RE.match(text, index)
+            if name:  # annotations can also follow modifiers: @Test public @Tag("x") void name()
                 index = name.end()
                 continue
             break
@@ -344,8 +348,9 @@ def verify_run(run, root, product_roots, run_number=1):
         item = json.loads(json.dumps(raw))
         item["file"] = normalize_path(item["file"])
         located = [("file", item)]
-        for field in ("evidence", "product"):
-            if isinstance(item.get(field), dict) and "file" in item[field]:
+        used = {"does-not-guard": ("evidence", "product"), "untestable": ("product",)}.get(item["verdict"], ())
+        for field in used:  # fields the verdict does not use are never read, whatever they hold
+            if "file" in item[field]:
                 item[field]["file"] = normalize_path(item[field]["file"])
                 located.append((field + ".file", item[field]))
         outside = [field for field, holder in located if inside_root(root, holder["file"]) is None]
@@ -443,11 +448,11 @@ def find_missing(scope_files, root, judged, unread_files=()):
         if lines is None:
             unchecked.append({"file": relative, "reason": "파일 없음"})
             continue
+        if relative in unread_files and relative not in judged_files:
+            continue  # reported once, under unread
         methods = find_test_methods("\n".join(lines), os.path.splitext(relative)[1])
         if methods is None:
             unchecked.append({"file": relative, "reason": "모르는 확장자"})
-            continue
-        if relative in unread_files and relative not in judged_files:
             continue
         class_name = os.path.splitext(os.path.basename(relative))[0]
         for name, line in methods:
@@ -459,7 +464,8 @@ def find_missing(scope_files, root, judged, unread_files=()):
 def _merge_unread(runs):
     merged = {}
     for run in runs:
-        for item in run.get("unread") or []:
+        unread = run.get("unread")
+        for item in unread if isinstance(unread, list) else []:
             if isinstance(item, dict) and is_text(item.get("file")) and isinstance(item.get("reason"), str):
                 merged.setdefault(normalize_path(item["file"]), item["reason"])
     return [{"file": file, "reason": merged[file]} for file in sorted(merged)]
@@ -661,6 +667,9 @@ def main(argv=None):
     if not 1 <= min_agree <= len(args.runs):
         print(f"judge_report: --min-agree는 1 이상 {len(args.runs)} 이하여야 한다 (받은 값 {min_agree})", file=sys.stderr)
         return 2
+    if not os.path.isdir(args.root):
+        print(f"judge_report: --root가 폴더가 아니다: {args.root}", file=sys.stderr)
+        return 2
     for item in args.product_root:
         if inside_root(args.root, item) is None:
             print(f"judge_report: --product-root가 --root 밖이다: {item}", file=sys.stderr)
@@ -678,10 +687,14 @@ def main(argv=None):
     report = build_report(runs, args.root, min_agree, args.product_root)
     as_json = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     as_markdown = render_markdown(report)
-    if args.out_json:
-        _write(args.out_json, as_json)
-    if args.out_md:
-        _write(args.out_md, as_markdown)
+    try:
+        if args.out_json:
+            _write(args.out_json, as_json)
+        if args.out_md:
+            _write(args.out_md, as_markdown)
+    except OSError as error:
+        print(f"judge_report: 출력 파일을 쓰지 못했다: {error}", file=sys.stderr)
+        return 2
     if args.format == "markdown":
         sys.stdout.write(as_markdown)
     elif args.format == "json" or not (args.out_json or args.out_md):
