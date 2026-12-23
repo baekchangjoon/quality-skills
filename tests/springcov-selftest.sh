@@ -114,6 +114,52 @@ else
   echo "FAIL xml dir with external entities: the tool stopped"; status=1
 fi
 
+# Same check over HTTP: a server on a free local port counts what the tool asks for. The server lives
+# inside this python process, so it is gone when the check ends, whatever the outcome.
+echo "== business-rule-coverage, xml dir naming http addresses (must send no request)"
+if python3 - "$rules/scripts/rule-coverage.sh" "$sample" "$work/xml-http" <<'PY'
+import http.server, os, subprocess, sys, threading, urllib.request
+script, sample, work = sys.argv[1:]
+requests = []
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        requests.append(self.path)
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+base = "http://127.0.0.1:%d" % server.server_address[1]
+urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/control", timeout=10).close()
+if requests != ["/control"]:
+    sys.exit("FAIL http: the test server did not record its control request")
+reports = {
+    "external-dtd": ('<!DOCTYPE report SYSTEM "%s/external-dtd">' % base, ""),
+    "general": ('<!DOCTYPE report [<!ENTITY e SYSTEM "%s/general">]>' % base, "&e;"),
+    "parameter": ('<!DOCTYPE report [<!ENTITY %% p SYSTEM "%s/parameter"> %%p;]>' % base, ""),
+}
+failed = False
+for name, (doctype, body) in reports.items():
+    folder = os.path.join(work, name)
+    os.makedirs(folder)
+    with open(os.path.join(folder, "T#t.xml"), "w") as handle:
+        handle.write('<?xml version="1.0"?>\n%s\n<report name="t">%s</report>\n' % (doctype, body))
+    del requests[:]
+    code = subprocess.call(["bash", script, "--root", sample, "--xml-dir", folder,
+                            "--out", os.path.join(work, name + "-out"), "--quiet"], timeout=120)
+    ok = code == 0 and not requests
+    failed = failed or not ok
+    print("%s http %s: exit %d, requests %s" % ("ok  " if ok else "FAIL", name, code, requests))
+server.shutdown()
+sys.exit(1 if failed else 0)
+PY
+then :; else status=1; fi
+
 echo "== response-assertion-coverage"
 bash "$asserts/scripts/assertion-coverage.sh" --root "$sample" --out "$work/assert" --quiet
 python3 - "$work/assert/assertion-coverage.json" > "$work/assert.txt" <<'PY'
