@@ -138,7 +138,7 @@ tearDown ThreadGroup으로 테스트 종료 후 처리합니다.
 
 `test_name` 과 `base_url` 은 필수입니다. 기능을 켜면 그 기능의 키도 필수가 됩니다: `auth_type` 이 `jwt` 이면 `auth_endpoint`, `oauth2` 이면 `token_url`, `use_test_data` 가 `true` 이면 `csv_columns`, 각 단계에는 `endpoint`. 필수 키가 빠지면 생성기는 종료 코드 2로 멈추고 빠진 키를 알려 줍니다. 나머지 키는 생략하면 위 질문의 기본값이 적용되고, `business_flow` 가 없으면 `GET /` 한 단계가 들어갑니다.
 
-JMeter 설정 파일은 다른 두 스킬과 형식이 다릅니다. 단계의 `body` 는 JSON 문자열, `expected_status` 는 문자열, 대기 시간은 밀리초 단위 `think_time_ms` 입니다.
+JMeter 설정 파일은 다른 두 스킬과 형식이 다릅니다. `expected_status` 는 문자열, 대기 시간은 밀리초 단위 `think_time_ms` 입니다. 단계의 `body` 는 JSON 문자열이나 객체로 줄 수 있습니다.
 
 ```bash
 # 설정 파일로 생성 (에이전트는 이 방식을 사용)
@@ -235,7 +235,7 @@ TestPlan
 - `p95_threshold` 와 `default_body` 는 묻기만 하고 테스트 플랜에 쓰이지 않습니다.
 - POST·PUT 본문에 `Content-Type` 이 자동으로 붙지 않습니다. 공통 헤더에 `Content-Type: application/json` 을 넣으세요.
 - 값 추출에 쓰는 `JSONPathExtractor` 는 JMeter 기본 구성요소가 아니라 플러그인일 수 있습니다(확인하지 않음).
-- 설정값은 이스케이프 없이 XML에 들어갑니다(요청 본문과 공통 쿼리 파라미터 제외). 단계 이름·경로·헤더에 `<` 나 `&` 가 있으면 XML이 깨집니다.
+- 설정값은 이스케이프 없이 XML에 들어갑니다(요청 본문과 공통 쿼리 파라미터 제외). 그래서 `<`, `>`, `&`, 큰따옴표, `--`, 줄바꿈을 쓸 수 없고, 있으면 생성기가 종료 코드 2로 멈춥니다. `${이름}` 형태의 JMeter 변수는 경로와 본문에 쓸 수 있지만 `${__함수()}` 호출은 거부합니다. `test_name` 은 영문자로 시작하고 영문자·숫자·밑줄·하이픈만, `test_data_file` 은 폴더 없는 파일 이름만, 메서드는 GET·POST·PUT·PATCH·DELETE만 됩니다. 이 검사는 위험한 문자를 거부할 뿐 이스케이프는 아니므로, 출처를 모르는 설정 파일로 만든 스크립트는 실행 전에 읽어 보세요.
 - 자체 테스트는 테스트 플랜이 생성되고 XML 형식에 맞는지만 확인합니다. JMeter에서 실행해 본 결과는 없습니다.
 
 ---
