@@ -20,7 +20,7 @@
 - 수용기준:
   - Given 앞뒤에 설명 문장이 있고 ```` ```json ```` 블록에 결과가 든 파일, When 스크립트를 실행하면, Then 그 블록의 판정을 읽어 보고서를 만든다.
   - Given JSON이 아닌 파일, When 스크립트를 실행하면, Then 종료 코드가 2이고 stderr에 파일 이름과 이유가 나온다.
-  - Given 최상위가 배열이거나 `tests`가 배열이 아닌 JSON, When 스크립트를 실행하면, Then 종료 코드가 2다.
+  - Given 최상위가 배열이거나, `tests`가 배열이 아니거나, `scope.files`가 문자열의 배열이 아닌 JSON, When 스크립트를 실행하면, Then 종료 코드가 2다.
 - 검증 레벨: E2E black-box
 
 ### REQ-002 — 형식이 틀린 항목을 버린다
@@ -89,6 +89,7 @@
   - Given 두 실행이 한 테스트를 둘 다 `does-not-guard`로 냈지만 둘 다 근거가 틀림, When 두 파일로 실행하면, Then 그 테스트는 `cannot-judge`다.
   - Given 한 실행 안에 같은 `(file, 메서드)` 항목이 둘, When 스크립트를 실행하면, Then 첫 항목이 쓰이고 둘째는 `dropped`에 있다.
   - Given 실행마다 `scope.files`가 다름, When 함께 실행하면, Then 출력의 `scope.files`는 합집합이다.
+  - Given 실행 결과 둘, When `--min-agree 0`, `--min-agree 3`, `--min-agree x`로 실행하면, Then 셋 다 종료 코드가 2이고 stderr에 이유가 나온다.
 - 검증 레벨: E2E black-box
 
 ### REQ-009 — 판정이 빠진 테스트를 찾는다
@@ -100,6 +101,8 @@
   - Given `@ParameterizedTest(name = "a={0}")`, `@ValueSource(strings = {"0", "-1"})`, `@DisplayName("...")`이 여러 줄로 겹친 테스트 메서드, When 판정 없이 실행하면, Then 그 메서드가 `missing`에 있다.
   - Given 주석 처리된 `// @Test`와 블록 주석 안의 테스트 메서드, When 실행하면, Then 그것들은 테스트 메서드로 세지 않는다.
   - Given `@Disabled`가 붙은 테스트 메서드, When 판정 없이 실행하면, Then `missing`에 있다.
+  - Given `@org.junit.jupiter.api.Test`로 쓴 메서드, `@Test @Order(1)`처럼 한 줄에 애노테이션이 둘인 메서드, `public <T> List<T> name() throws Exception` 모양의 메서드, `@Nested` 클래스 안의 메서드, When 판정 없이 실행하면, Then 넷 다 `missing`에 있다.
+  - Given `@TestInstance(...)`가 붙은 클래스와 `@TestMethodOrder(...)`, When 실행하면, Then 그 애노테이션 때문에 생긴 항목이 `missing`에 없다.
 - 검증 레벨: E2E black-box
 
 ### REQ-010 — 모르는 확장자는 빠진 판정 점검만 건너뛴다
@@ -167,9 +170,12 @@
 ### REQ-026 — 저장소 밖의 경로를 열지 않는다
 - 유형: Non-functional
 - 우선순위: Must
-- 설명: `file`, `evidence.file`, `product.file`, `scope.files`의 경로는 상대 경로이고 풀어 쓴 결과가 `--root` 안이어야 한다. 그렇지 않은 항목은 파일을 열지 않고 버린다.
+- 설명: `file`, `evidence.file`, `product.file`, `scope.files`의 경로는 상대 경로이고 심볼릭 링크까지 풀어 쓴 결과가 `--root` 안이어야 한다. 그렇지 않은 항목은 파일을 열지 않고 버린다. `scope.files`의 그런 경로는 `unchecked_files`에 이유와 함께 낸다.
 - 수용기준:
   - Given `product.file`이 `/etc/hosts`인 항목과 `../outside/Secret.java`인 항목, When 스크립트를 실행하면, Then 둘 다 `dropped`에 "저장소 밖의 경로"라는 이유로 있고, 출력 어디에도 그 파일의 내용이 없다.
+  - Given `evidence.file`이 `../outside/Secret.java`인 항목, When 스크립트를 실행하면, Then 같게 처리된다.
+  - Given `product.file`이 저장소 안에 있지만 저장소 밖의 파일을 가리키는 심볼릭 링크인 항목, When 스크립트를 실행하면, Then 같게 처리된다.
+  - Given `scope.files`에 `../outside/Secret.java`가 든 실행 결과, When 스크립트를 실행하면, Then 그 경로가 `unchecked_files`에 있고 그 파일은 열리지 않는다.
 - 검증 레벨: E2E black-box
 
 ### REQ-027 — 도우미 파일의 단언을 근거로 댈 수 있다
@@ -292,8 +298,8 @@
 | REQ-005 | 줄 번호 바로잡기 | `tests/judge-selftest.sh` `REQ-005 line-slack` | E2E | 🔴 planned |
 | REQ-006 | 틀린 근거 | `tests/judge-selftest.sh` `REQ-006 evidence-mismatch` | E2E | 🔴 planned |
 | REQ-007 | 테스트 코드를 제품 근거로 | `tests/judge-selftest.sh` `REQ-007 product-in-scope`, `REQ-007 product-other-test`, `REQ-007 product-root` | E2E | 🔴 planned |
-| REQ-008 | 실행 합치기 | `tests/judge-selftest.sh` `REQ-008 merge-agree`, `REQ-008 merge-disputed`, `REQ-008 min-agree`, `REQ-008 both-mismatch`, `REQ-008 duplicate`, `REQ-008 scope-union` | E2E | 🔴 planned |
-| REQ-009 | 빠진 판정 | `tests/judge-selftest.sh` `REQ-009 missing`, `REQ-009 stacked-annotations`, `REQ-009 comments`, `REQ-009 disabled` | E2E | 🔴 planned |
+| REQ-008 | 실행 합치기 | `tests/judge-selftest.sh` `REQ-008 merge-agree`, `REQ-008 merge-disputed`, `REQ-008 min-agree`, `REQ-008 both-mismatch`, `REQ-008 duplicate`, `REQ-008 scope-union`, `REQ-008 min-agree-range` | E2E | 🔴 planned |
+| REQ-009 | 빠진 판정 | `tests/judge-selftest.sh` `REQ-009 missing`, `REQ-009 stacked-annotations`, `REQ-009 comments`, `REQ-009 disabled`, `REQ-009 declaration-forms`, `REQ-009 longer-annotation-names` | E2E | 🔴 planned |
 | REQ-010 | 모르는 확장자 | `tests/judge-selftest.sh` `REQ-010 unknown-extension` | E2E | 🔴 planned |
 | REQ-011 | 0개는 통과 아님 | `tests/judge-selftest.sh` `REQ-011 empty`, `REQ-011 allow-empty`, `REQ-011 all-mismatch` | E2E | 🔴 planned |
 | REQ-012 | 지적이 있어도 0 | `tests/judge-selftest.sh` `REQ-012 advisory`, `REQ-012 confirmed-advisory` | E2E | 🔴 planned |
@@ -310,7 +316,7 @@
 | REQ-023 | 빠짐없는 판정 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-023` | local eval | 🔴 planned |
 | REQ-024 | 확인 모드 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-024` | local eval | 🔴 planned |
 | REQ-025 | 프로필 없음 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-025` | local eval | 🔴 planned |
-| REQ-026 | 저장소 밖 경로 | `tests/judge-selftest.sh` `REQ-026 path-outside-root` | E2E | 🔴 planned |
+| REQ-026 | 저장소 밖 경로 | `tests/judge-selftest.sh` `REQ-026 path-outside-root`, `REQ-026 evidence-file-outside`, `REQ-026 symlink-outside`, `REQ-026 scope-outside` | E2E | 🔴 planned |
 | REQ-027 | 도우미 파일 근거 | `tests/judge-selftest.sh` `REQ-027 evidence-file`, `REQ-027 evidence-file-missing` | E2E | 🔴 planned |
 
 Coverage: 0/27 green (0%) — target 100% (대상: Must 25 + 미연기 Should 2)

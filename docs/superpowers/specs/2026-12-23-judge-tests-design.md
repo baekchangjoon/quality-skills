@@ -170,11 +170,11 @@ python3 scripts/judge_report.py run1.json [run2.json ...] [--root DIR]
 
 하는 일, 순서대로:
 
-1. **읽기**: 실행 결과마다 JSON 하나를 꺼낸다(```` ```json ```` 블록 또는 JSON 그대로). 꺼내지 못하거나, 최상위가 객체가 아니거나, `tests`가 배열이 아니면 종료 코드 2.
+1. **읽기**: 실행 결과마다 JSON 하나를 꺼낸다(```` ```json ```` 블록 또는 JSON 그대로). 꺼내지 못하거나, 최상위가 객체가 아니거나, `tests`가 배열이 아니거나, `scope.files`가 문자열의 배열이 아니면 종료 코드 2. `unread`는 없어도 되고, 있으면 `{file, reason}` 객체의 배열이다. 모양이 다른 원소는 무시한다.
 2. **형식 확인**: 항목마다 아래를 확인하고, 어긋나면 그 항목을 버리고 이유를 `dropped`에 남긴다.
    - 5.5의 표에 있는 필드가 모두 있고 타입이 맞다(글은 문자열, 줄 번호는 1 이상의 정수, `evidence`와 `product`는 객체).
    - `verdict`, `confidence`, `confirmation.status`가 정해진 값이다. `kind`는 모르는 값이면 `other`로 바꾼다.
-   - `file`, `product.file`, `scope.files`의 경로가 상대 경로이고, 풀어 쓴 결과가 `--root` 안이다. 절대 경로와 `..`으로 밖을 가리키는 경로는 열지 않는다.
+   - `file`, `evidence.file`, `product.file`, `scope.files`의 경로가 상대 경로이고, 심볼릭 링크까지 풀어 쓴 결과가 `--root` 안이다. 절대 경로, `..`으로 밖을 가리키는 경로, 밖을 가리키는 심볼릭 링크는 열지 않는다. `scope.files`의 그런 경로는 `unchecked_files`에 이유와 함께 낸다.
 3. **근거 검증**:
    - 테스트 파일이 있고, 메서드 이름이 그 파일에 선언돼 있어야 한다. `line`이 선언 줄과 다르면 선언 줄로 바로잡는다. 선언을 찾지 못하면 버린다.
    - `evidence.text`와 `product.text`는 해당 파일의 그 줄과 맞아야 한다(공백 무시, 부분 일치). 정확한 줄에 없으면 앞뒤 2줄 안에서 찾아 줄 번호를 바로잡는다. 그래도 없으면 근거 불일치다.
@@ -186,12 +186,13 @@ python3 scripts/judge_report.py run1.json [run2.json ...] [--root DIR]
    - 같은 판정의 표가 `--min-agree`개 이상이면 그 판정을 쓴다. 기본값은 실행 수 전체다. 내용(`why`, `product` 등)은 그 판정을 낸 실행 중 명령줄에서 먼저 온 것의 것을 쓰고, `agree`에 "2/3"처럼 적는다.
    - 표가 하나 이상 있는데 어느 판정도 `--min-agree`에 못 미치면 `disputed`에 실행별 판정과 함께 낸다.
    - `scope.files`와 `unread`는 실행들의 합집합이다.
-5. **빠진 판정 찾기**: `scope.files`의 파일에서 테스트 메서드를 찾아, `tests`에도 `disputed`에도 없는 것을 `missing`으로 낸다. 1차는 Java다. 주석과 문자열을 지운 뒤, `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate` 중 하나가 붙은 메서드 선언을 찾는다. 그 애노테이션과 선언 사이에 다른 애노테이션(`@DisplayName("...")`, `@ValueSource(strings = {"0", "-1"})` 등)이 여러 줄로 끼어 있어도 찾는다. `@Disabled`가 붙은 테스트도 센다.
+5. **빠진 판정 찾기**: `scope.files`의 파일에서 테스트 메서드를 찾아, `tests`에도 `disputed`에도 없는 것을 `missing`으로 낸다. 1차는 Java다. 주석과 문자열을 지운 뒤, `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate` 중 하나가 붙은 메서드 선언을 찾는다. 패키지 이름을 붙여 쓴 것(`@org.junit.jupiter.api.Test`)도 찾고, `@TestInstance`나 `@TestMethodOrder`처럼 이름이 더 긴 애노테이션은 세지 않는다. 그 애노테이션과 선언 사이에 다른 애노테이션(`@DisplayName("...")`, `@ValueSource(strings = {"0", "-1"})` 등)이 같은 줄이나 여러 줄로 끼어 있어도, 수식어·제네릭·`throws`가 있어도 찾는다. `@Nested` 클래스 안의 테스트도 찾는다. `@Disabled`가 붙은 테스트도 센다.
 6. **출력**: 합친 JSON(`summary`, `tests`, `disputed`, `missing`, `refuted`, `dropped`, `unread`, `unchecked_files`)과 md 보고서. `confirmation.status`가 `refuted`인 항목은 "지키지 않음"에 세지 않고 `refuted`로 따로 낸다.
 
 기본값과 표준 출력:
 
 - `--root`의 기본값은 현재 폴더다.
+- `--min-agree`는 1 이상, 실행 결과 파일 수 이하의 정수다. 벗어나면 표준 오류에 이유를 쓰고 종료 코드 2다.
 - `--format`을 주면 그 형식을 표준 출력에 낸다. `--format`도 `--out-*`도 없으면 JSON을 표준 출력에 낸다. `--out-*`만 주면 파일을 쓰고 표준 출력에는 요약 한 줄만 낸다.
 
 종료 코드:
@@ -217,8 +218,10 @@ md 보고서는 합친 JSON에서 만들고, 같은 입력이면 같은 내용�
    1. `surviving_defect`를 제품 코드에 넣는다. 한 번에 하나만 넣는다.
    2. 서비스를 다시 빌드해 띄운다. 이미 떠 있는 서비스를 다시 쓰지 않는다. 다른 서비스가 쓰지 않는 포트를 쓰고, 띄운 프로세스의 PID를 적어 두고, 요청을 받는 것이 그 프로세스인지 확인한다. 실행 스크립트가 "이미 떠 있으면 다시 띄우지 않는" 방식이면 그 스크립트를 쓰지 않거나 먼저 내린다.
    3. 결함이 밖에서 보이는지 요청 하나로 확인한다. 결함이 없을 때와 응답이 달라야 한다. 다르지 않으면 `inconclusive`다. 테스트가 통과하는 것만으로는 "결함을 놓쳤다"와 "결함이 아무것도 바꾸지 않았다"를 구분할 수 없기 때문이다.
-   4. 그 테스트 하나만 돌린다. 시간 제한을 둔다. 결과를 적는다(아래 표).
-   5. 서비스를 그 PID로 종료하고, 넣은 결함을 되돌린다(`git checkout -- <파일>`).
+   4. 그 테스트 하나만 돌린다. 결과를 적는다(아래 표).
+   5. 서비스를 종료하고, 넣은 결함을 되돌린다(`git checkout -- <파일>`).
+
+   서비스는 자기 프로세스 그룹으로 띄우고, 종료할 때 그 그룹에 종료 신호를 보낸 뒤 기다리고, 남아 있으면 강제 종료한다. 빌드 도구가 띄운 자식 프로세스까지 끝내기 위해서다. 시간 제한은 빌드 10분, 기동 2분, 테스트 하나 5분을 기본으로 하고 부르는 쪽이 바꿀 수 있다.
 4. 끝나면 사본을 지운다(`git worktree remove --force`, 또는 폴더 삭제). 빌드, 기동, 테스트가 실패하거나 시간 제한을 넘거나 중단돼도 서비스를 종료하고 사본을 지운다.
 5. 띄운 프로세스가 남지 않았는지, 원래 작업 트리의 `git status --porcelain`이 시작 전과 같은지 확인한다.
 
