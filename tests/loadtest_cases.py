@@ -143,11 +143,14 @@ class K6Case(GeneratorCase):
         script = self.runs["example"].script
         self.assertTrue(script)
         self.assertNotRegex(script, r"http\.get\(\s*[^,]+,\s*null\s*,")
-        calls = re.findall(r"http\.request\(\s*'(\w+)',\s*buildUrl\('([^']+)'\),\s*(\w+),\s*\{ headers,", script)
-        self.assertIn(("GET", "/api/products", "null"), calls)
-        self.assertIn(("POST", "/api/orders", "body"), calls)
-        self.assertIn(("DELETE", "/api/orders/1", "null"), calls)
-        self.assertIn(("DELETE", "/api/test/orders", "null"), calls)
+        # every step and teardown call: method, url, body, then the params object that carries the headers
+        calls = re.findall(r"http\.request\(\s*'(\w+)',\s*buildUrl\('([^']+)'\),\s*body,\s*\{ headers,", script)
+        self.assertEqual(calls, [
+            ("GET", "/api/products"), ("POST", "/api/orders"), ("DELETE", "/api/orders/1"), ("DELETE", "/api/test/orders"),
+        ])
+        self.assertEqual(script.count("http.request("), len(calls))
+        self.assertEqual(script.count("const body = null;"), 3)
+        self.assertIn('const body = JSON.stringify({"quantity": 2, "sku": "A-1"});', script)
 
     def test_common_query_params(self):
         self.assertIn("const COMMON_PARAMS = 'locale=ko&version=v1';", self.runs["example"].script)
