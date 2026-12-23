@@ -9,10 +9,10 @@
 [INFO] Rule 0: org.apache.maven.enforcer.rules.version.RequireJavaVersion passed
 [INFO] 
 [INFO] --- jacoco:0.8.14:prepare-agent (default) @ spring-petclinic ---
-[INFO] argLine set to -javaagent:/Users/changjoonbaek/.m2/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/private/tmp/claude-501/s/861377274125/scratchpad/eval/work/c.fMvmwQ/judge-confirm/target/jacoco.exec
+[INFO] argLine set to -javaagent:~/.m2/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=<scratch>/eval/work/c.fMvmwQ/judge-confirm/target/jacoco.exec
 [INFO] 
 [INFO] --- git-commit-id:9.0.2:revision (default) @ spring-petclinic ---
-[INFO] dotGitDirectory '/private/tmp/claude-501/s/861377274125/scratchpad/targets/spring-petclinic/.git'
+[INFO] dotGitDirectory '<scratch>/targets/spring-petclinic/.git'
 [INFO] Collected git.build.user.name with value baekchangjoon
 [INFO] Collected git.build.user.email with value changjoon.baek@icloud.com
 [INFO] Collected git.branch with value main
@@ -28,7 +28,7 @@
 [INFO] Collected git.commit.time with value 2026-12-23T00:25:32+09:00
 [INFO] Collected git.commit.author.time with value 2026-12-23T00:25:32+09:00
 [INFO] Collected git.commit.committer.time with value 2026-12-23T00:25:32+09:00
-[INFO] Collected git.remote.origin.url with value /Users/changjoonbaek/agentic-bbtg-fresh-eval/eval/work/runs/spring-petclinic/03/repo
+[INFO] Collected git.remote.origin.url with value ~/agentic-bbtg-fresh-eval/eval/work/runs/spring-petclinic/03/repo
 [INFO] Collected git.tags with value 
 [INFO] Collected git.tag with value 
 [INFO] Collected git.closest.tag.name with value 
@@ -65,8 +65,8 @@
 [INFO] including property 'git.build.time' in results
 [INFO] including property 'git.commit.message.full' in results
 [INFO] including property 'git.remote.origin.url' in results
-[INFO] Reading existing properties file [/private/tmp/claude-501/s/861377274125/scratchpad/eval/work/c.fMvmwQ/judge-confirm/target/classes/git.properties] (for project petclinic)...
-[INFO] Properties file [/private/tmp/claude-501/s/861377274125/scratchpad/eval/work/c.fMvmwQ/judge-confirm/target/classes/git.properties] is up-to-date (for module petclinic)...
+[INFO] Reading existing properties file [<scratch>/eval/work/c.fMvmwQ/judge-confirm/target/classes/git.properties] (for project petclinic)...
+[INFO] Properties file [<scratch>/eval/work/c.fMvmwQ/judge-confirm/target/classes/git.properties] is up-to-date (for module petclinic)...
 [INFO] 
 [INFO] --- spring-boot:4.0.0:build-info (default) @ spring-petclinic ---
 [WARNING] Goal makeAggregateBom requires online mode for execution but Maven is currently offline, skipping
@@ -79,7 +79,7 @@
 [INFO] Nothing to compile - all classes are up to date.
 [INFO] 
 [INFO] --- resources:3.3.1:testResources (default-testResources) @ spring-petclinic ---
-[INFO] skip non existing resourceDirectory /private/tmp/claude-501/s/861377274125/scratchpad/eval/work/c.fMvmwQ/judge-confirm/src/test/resources
+[INFO] skip non existing resourceDirectory <scratch>/eval/work/c.fMvmwQ/judge-confirm/src/test/resources
 [INFO] 
 [INFO] --- compiler:3.14.1:testCompile (default-testCompile) @ spring-petclinic ---
 [INFO] Nothing to compile - all classes are up to date.
