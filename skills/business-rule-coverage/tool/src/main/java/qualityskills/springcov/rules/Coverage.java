@@ -7,10 +7,14 @@ import org.jacoco.core.tools.ExecFileLoader;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
 
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.file.*;
 import java.util.*;
 import java.util.stream.Stream;
@@ -94,10 +98,16 @@ public final class Coverage {
     public static Coverage fromXmlDir(Path xmlDir) throws Exception {
         Coverage c = new Coverage();
         c.source = "xml";
+        // JaCoCo reports declare a DOCTYPE, so it stays allowed. Nothing it names is fetched: a report
+        // from an untrusted build must not make this tool read local files or call other hosts.
         DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
         f.setValidating(false);
-        f.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
         f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", false);
+        f.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        f.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        f.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        f.setXIncludeAware(false);
         f.setExpandEntityReferences(false);
         List<Path> xmls;
         try (Stream<Path> w = Files.walk(xmlDir)) {
@@ -105,7 +115,9 @@ public final class Coverage {
         }
         for (Path x : xmls) {
             String testId = x.getFileName().toString().replaceAll("\\.xml$", "");
-            Document doc = f.newDocumentBuilder().parse(x.toFile());
+            DocumentBuilder builder = f.newDocumentBuilder();
+            builder.setEntityResolver((publicId, systemId) -> new InputSource(new StringReader("")));
+            Document doc = builder.parse(x.toFile());
             Map<String, Set<Integer>> files = c.byTest.computeIfAbsent(testId, k -> new TreeMap<>());
             NodeList pkgs = doc.getElementsByTagName("package");
             for (int i = 0; i < pkgs.getLength(); i++) {
