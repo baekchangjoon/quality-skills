@@ -263,23 +263,64 @@ CONFIG_DEFAULTS = {
 DEFAULT_STEP = {"name": "API 호출", "method": "GET", "endpoint": "/", "expected_status": 200, "think_time": 1}
 
 
+AUTH_TYPES = ("none", "jwt", "api_key", "basic", "oauth2")
+
+
+def _stop(message: str) -> None:
+    print(f"설정 파일 오류: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
+def _complete_step(step: dict, where: str, default_method: str) -> None:
+    if not step.get("endpoint"):
+        _stop(f"{where}.endpoint 가 없습니다")
+    step.setdefault("name", step["endpoint"])
+    step["method"] = str(step.get("method") or default_method).upper()
+
+
 def complete_config(config: dict) -> dict:
-    """Check the required keys of a config file and fill in the ones it leaves out."""
+    """Check a config file and fill in the keys it leaves out with the interactive defaults.
+
+    Required: test_name, base_url, and the keys a switched-on feature cannot work without
+    (jwt: auth_endpoint, oauth2: token_url, use_test_data: csv_columns, every step: endpoint).
+    """
     missing = [key for key in ("test_name", "base_url") if not config.get(key)]
     if missing:
-        print(f"설정 파일에 필수 키가 없습니다: {', '.join(missing)}", file=sys.stderr)
-        sys.exit(2)
+        _stop("필수 키가 없습니다: " + ", ".join(missing))
     for key, value in CONFIG_DEFAULTS.items():
         config.setdefault(key, copy.deepcopy(value))
+
+    auth_type = config["auth_type"]
+    if auth_type not in AUTH_TYPES:
+        _stop(f"auth_type 은 {', '.join(AUTH_TYPES)} 중 하나여야 합니다: {auth_type!r}")
+    if auth_type == "jwt":
+        if not config.get("auth_endpoint"):
+            _stop("auth_type 이 jwt 이면 auth_endpoint 가 필요합니다")
+        config.setdefault("token_path", "token")
+        config.setdefault("token_prefix", "Bearer")
+    elif auth_type == "api_key":
+        config.setdefault("api_key_header", "X-API-Key")
+    elif auth_type == "oauth2":
+        if not config.get("token_url"):
+            _stop("auth_type 이 oauth2 이면 token_url 이 필요합니다")
+        config.setdefault("client_id_env", "OAUTH_CLIENT_ID")
+        config.setdefault("client_secret_env", "OAUTH_CLIENT_SECRET")
+
+    if config["use_test_data"]:
+        if not config.get("csv_columns"):
+            _stop("use_test_data 가 true 이면 csv_columns 가 필요합니다")
+        config.setdefault("test_data_file", "test_data.csv")
+        config.setdefault("select_mode", "sequential")
+
     if not config.get("business_flow"):
         config["business_flow"] = [dict(DEFAULT_STEP)]
-    for step in config["business_flow"]:
-        step["method"] = str(step.get("method") or "GET").upper()
+    for number, step in enumerate(config["business_flow"], 1):
+        _complete_step(step, f"business_flow[{number}]", "GET")
         step.setdefault("expected_status", DEFAULT_STEP["expected_status"])
     if config["cleanup_enabled"]:
         config.setdefault("cleanup_description", "")
-        for step in config.setdefault("cleanup_steps", []):
-            step["method"] = str(step.get("method") or "DELETE").upper()
+        for number, step in enumerate(config.setdefault("cleanup_steps", []), 1):
+            _complete_step(step, f"cleanup_steps[{number}]", "DELETE")
     return config
 
 
