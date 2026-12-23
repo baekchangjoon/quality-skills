@@ -12,11 +12,13 @@ Usage:
 import argparse
 import copy
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -272,7 +274,12 @@ NAME_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 ENV_NAME_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 STEP_NAME_PATTERN = re.compile(r"[\w -]+")
 FORBIDDEN = ("'", "`", "\\", "${")
-BODY_KEYS = ("body", "default_body")  # request bodies are serialized by the template, not pasted in
+# Request bodies are serialized by the template, not pasted in. Only these exact places are bodies:
+# a header or query parameter that is merely named "body" is checked like any other value.
+BODY_PLACE = re.compile(r"default_body|(business_flow|cleanup_steps)\[\d+\]\.body")
+# Values the template writes as bare numbers, outside any quotes.
+NUMBERS = {"peak_users": int, "p95_threshold": int, "error_rate_threshold": float}
+STEP_NUMBERS = {"expected_status": int, "think_time": float}
 
 
 def _stop(message: str) -> None:
@@ -295,13 +302,28 @@ def _strings(value, where: str):
         for key, item in value.items():
             place = f"{where}.{key}" if where else str(key)
             yield place, str(key)
-            if key not in BODY_KEYS:
+            if not BODY_PLACE.fullmatch(place):
                 yield from _strings(item, place)
     elif isinstance(value, list):
         for number, item in enumerate(value, 1):
             yield from _strings(item, f"{where}[{number}]")
     elif isinstance(value, str):
         yield where, value
+
+
+def _number(value, kind, where: str):
+    """The value as a number of the given kind, or stop: these are written into the script unquoted."""
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        number = float(value)
+        if not math.isfinite(number) or (kind is int and not number.is_integer()):
+            raise ValueError
+    except (TypeError, ValueError):
+        _stop(f"{where}: {'정수' if kind is int else '숫자'}여야 합니다")
+    if isinstance(value, (int, float)) and not (kind is int and isinstance(value, float)):
+        return value
+    return kind(number)
 
 
 def _check_values(config: dict) -> None:
@@ -314,7 +336,8 @@ def _check_values(config: dict) -> None:
         if key in config and not ENV_NAME_PATTERN.fullmatch(str(config[key])):
             _stop(f"{key}: 환경변수 이름이어야 합니다")
     for where, text in _strings(config, ""):
-        if any(ord(char) < 32 or ord(char) == 127 for char in text):
+        # Cc: control characters. Zl, Zp: U+2028 and U+2029, which end a line in JavaScript.
+        if any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in text):
             _stop(f"{where}: 줄바꿈이나 제어 문자는 쓸 수 없습니다")
         for bad in FORBIDDEN:
             if bad in text:
@@ -360,10 +383,18 @@ def complete_config(config: dict) -> dict:
     for number, step in enumerate(config["business_flow"], 1):
         _complete_step(step, f"business_flow[{number}]", "GET")
         step.setdefault("expected_status", DEFAULT_STEP["expected_status"])
+        step.setdefault("think_time", DEFAULT_STEP["think_time"])
     if config["cleanup_enabled"]:
         config.setdefault("cleanup_description", "")
         for number, step in enumerate(config.setdefault("cleanup_steps", []), 1):
             _complete_step(step, f"cleanup_steps[{number}]", "DELETE")
+    for key, kind in NUMBERS.items():
+        config[key] = _number(config[key], kind, key)
+    for group in ("business_flow", "cleanup_steps"):
+        for number, step in enumerate(config.get(group) or [], 1):
+            for key, kind in STEP_NUMBERS.items():
+                if key in step:
+                    step[key] = _number(step[key], kind, f"{group}[{number}].{key}")
     _check_values(config)
     return config
 

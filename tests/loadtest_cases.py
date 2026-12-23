@@ -196,6 +196,10 @@ class GeneratorCase(unittest.TestCase):
     default_token_path = None
     #: config changes this engine must refuse, each with a word its message must contain
     refused_values = ()
+    #: a top-level key this engine writes into the script as a bare number
+    number_key = None
+    #: text that would end a string in this engine's script
+    unsafe_text = None
 
     def test_values_that_would_break_out_of_the_script_are_refused(self):
         """Config values go into the script as text. Ones that could end a string, start code or leave the folder stop the run."""
@@ -207,6 +211,12 @@ class GeneratorCase(unittest.TestCase):
             ({"use_test_data": True, "csv_columns": "a,b", "test_data_file": "../../escape.csv"}, "test_data_file"),
             ({"business_flow": [dict(step, name="two\nlines")]}, "business_flow[1].name"),
             ({"auth_type": "oauth2", "token_url": "https://auth.example.com/t", "client_id_env": "A;evil()"}, "client_id_env"),
+            ({"business_flow": [dict(step, expected_status="200 || true")]}, "business_flow[1].expected_status"),
+            ({"business_flow": [dict(step, name="two\u2028lines")]}, "business_flow[1].name"),
+            # a header that happens to be called body is still a header, not a request body
+            ({"common_headers": {"body": self.unsafe_text}}, "common_headers.body"),
+            ({self.number_key: "1 }], x: [{ (a) ; b"}, self.number_key),
+            ({self.number_key: True}, self.number_key),
         ] + list(self.refused_values)
         for extra, named in cases:
             with self.subTest(extra=extra):
@@ -245,6 +255,8 @@ class GeneratorCase(unittest.TestCase):
 
 class K6Case(GeneratorCase):
     engine = "k6"
+    number_key = "peak_users"
+    unsafe_text = "a'b"
     refused_values = (
         ({"business_flow": [dict({"name": "one", "method": "GET", "endpoint": "/x"}, name="customer's order")]}, "business_flow[1].name"),
         ({"cleanup_enabled": True, "cleanup_description": "${evil()}", "cleanup_steps": []}, "cleanup_description"),
@@ -311,10 +323,13 @@ class K6Case(GeneratorCase):
 
 class LocustCase(GeneratorCase):
     engine = "locust"
+    number_key = "wait_min"
+    unsafe_text = 'a"b'
     refused_values = (
         ({"business_flow": [dict({"name": "one", "method": "GET", "endpoint": "/x"}, name="x(self=print(1)):#")]}, "business_flow[1].name"),
         ({"cleanup_enabled": True, "cleanup_steps": [{"name": "c", "endpoint": "/a{__import__('os')}"}]}, "cleanup_steps[1].endpoint"),
         ({"common_headers": {"X-A": 'a"b'}}, "common_headers.X-A"),
+        ({"class_name": "X(object)"}, "class_name"),
     )
     default_token_path = 'keys = "token".split(".")'
     password_reference = '"password": os.environ.get("AUTH_PASSWORD", ""),'
@@ -352,6 +367,8 @@ class LocustCase(GeneratorCase):
 
 class JMeterCase(GeneratorCase):
     engine = "jmeter"
+    number_key = "num_threads"
+    unsafe_text = "a<b"
     refused_values = (
         ({"business_flow": [dict({"name": "one", "method": "GET", "endpoint": "/x"}, endpoint="/x?a=${__groovy(1)}")]}, "business_flow[1].endpoint"),
         ({"business_flow": [dict({"name": "one", "method": "GET", "endpoint": "/x"}, method="POST", body='{"at": "${__time()}"}')]}, "business_flow[1].body"),
