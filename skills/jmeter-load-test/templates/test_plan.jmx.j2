@@ -222,7 +222,7 @@
             </collectionProp>
           </elementProp>
 {% if common_query_params %}
-          <stringProp name="HTTPSampler.path">{{ step.endpoint }}?{{ common_query_params | dictsort | map(attribute=0) | zip(common_query_params.values()) | map('join','=') | join('&') }}</stringProp>
+          <stringProp name="HTTPSampler.path">{{ step.endpoint }}?{{ common_query_params | dictsort | map('join', '=') | join('&') | e }}</stringProp>
 {% else %}
           <stringProp name="HTTPSampler.path">{{ step.endpoint }}</stringProp>
 {% endif %}
@@ -230,7 +230,7 @@
           <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
 {% else %}
 {% if common_query_params %}
-          <stringProp name="HTTPSampler.path">{{ step.endpoint }}?{{ common_query_params | dictsort | map(attribute=0) | zip(common_query_params.values()) | map('join','=') | join('&') }}</stringProp>
+          <stringProp name="HTTPSampler.path">{{ step.endpoint }}?{{ common_query_params | dictsort | map('join', '=') | join('&') | e }}</stringProp>
 {% else %}
           <stringProp name="HTTPSampler.path">{{ step.endpoint }}</stringProp>
 {% endif %}
