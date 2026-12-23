@@ -156,6 +156,8 @@ bzt output/<test_name>/<test_name>.jmx \
   -o execution.hold-for=10s
 ```
 
+> Taurus가 설치돼 있으면 이 검증은 설정의 Base URL로 실제 요청을 약 10초간 보냅니다. 플로우에 쓰기·삭제 단계가 있으면 그 요청도 나갑니다. 운영 주소를 대상으로 할 때는 Taurus가 없는 환경에서 생성하세요. 이 테스트 플랜은 대상 호스트를 생성 시점의 Base URL로 고정하므로 실행 시 `BASE_URL` 로 바꿀 수 없습니다.
+
 ---
 
 ## AWS DLT 업로드 방법
