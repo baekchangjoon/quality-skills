@@ -136,7 +136,9 @@ The gates above look at the shape of test code. Some hollow tests only show when
 - **Confirm mode**: where the service can run locally, inject the surviving defect into a throwaway copy, run that one test, and record `confirmed` or `refuted`. The caller's working tree is never changed.
 - First profile: Java REST Assured black-box API tests. Other test kinds get a profile file later; files with no profile are listed, not judged.
 
-The agent writes its verdicts as JSON. The script checks them and writes the report:
+To use it, copy `skills/judge-tests` into your agent's skills folder (see Install) and ask the agent, in the repo that holds the tests and the product code, to judge the tests in a folder, for example "judge the tests under `src/test/java/api` with judge-tests and save the verdicts to `run1.json`". `SKILL.md` gives the procedure and the JSON format. Repeat in a fresh session for `run2.json` and `run3.json`.
+
+The agent writes its verdicts as JSON. The script checks them and writes the report (the path below is from this repo; after install it is under your skills folder):
 
 ```bash
 python3 skills/judge-tests/scripts/judge_report.py run1.json run2.json run3.json \

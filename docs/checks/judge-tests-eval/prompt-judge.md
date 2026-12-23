@@ -27,6 +27,7 @@ python3 skills/judge-tests/scripts/judge_report.py <run1> <run2> <run3> \
 | `<대상>-run{1,2,3}.json` | sonnet, 스킬을 준 실행의 결과 그대로 |
 | `<대상>-merged.json`, `<대상>-report.md` | 세 실행을 합친 결과와 보고서 |
 | `<대상>-haiku-run1.json` | haiku, 스킬을 준 실행 한 번 |
+| `<대상>-rerun-<모델>.json` | `SKILL.md`의 출력 규칙을 고친 뒤 다시 돌린 실행 (REQ-019) |
 | `profile-check-run.json` | REQ-025. `tests/judge-fixtures/repo` 사본에서 REST Assured 테스트 하나와 단위 테스트 하나를 범위로 준 실행 |
 | `baseline-<모델>-<대상>.md` | 스킬 없이 돌린 결과 |
 | `score.py` | 합친 결과를 기준 13개와 대조한다. `python3 score.py <대상> <merged.json>` |
