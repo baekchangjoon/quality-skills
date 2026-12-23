@@ -1,6 +1,6 @@
 ---
 name: locust-load-test
-description: Generates a Locust load test script (locustfile.py) and a ZIP package for Distributed Load Testing on AWS (DLT). Asks for the target URL, the load shape (users, spawn rate, run time, wait time), authentication (JWT login, API key, Basic, OAuth2 client credentials), an ordered list of API calls run as a SequentialTaskSet with expected status codes and values passed between steps, CSV test data and teardown calls, then fills a Jinja2 template with a Python generator. Credentials stay in environment variables. Can dry-run the result with Taurus (bzt). Use when asked to write a locustfile, a Python load or performance test for an HTTP API, or a Locust test package for AWS DLT.
+description: Generates a Locust load test script (locustfile.py) and a ZIP package for Distributed Load Testing on AWS (DLT). Asks for the target URL, the wait time between tasks, authentication (JWT login, API key, Basic, OAuth2 client credentials), an ordered list of API calls run as a SequentialTaskSet with expected status codes, CSV test data and teardown calls, then fills a Jinja2 template with a Python generator. User count, spawn rate and run time are not written into the file; set them in DLT or on the locust command line. Credentials stay in environment variables. Can dry-run the result with Taurus (bzt). Use when asked to write a locustfile, a Python load or performance test for an HTTP API, or a Locust test package for AWS DLT.
 compatibility: Python 3.9+ with Jinja2 3.1+ to generate. Taurus (bzt) only for the optional dry run. The generated locustfile needs Python 3.10+ and Locust 2.15+, and runs on Locust or on Distributed Load Testing on AWS.
 metadata:
   author: baekchangjoon
@@ -137,12 +137,14 @@ Locust의 @events.test_stop 리스너로 구현됩니다.
 
 수집한 정보를 설정 파일(JSON)로 저장하고 `--config` 로 생성기를 실행하세요. 설정 파일의 키와 값 형식은 [예시 설정](assets/example-config.json)을 따릅니다. 대화형 모드는 터미널 입력을 기다리므로 에이전트는 사용하지 않습니다.
 
+`test_name` 과 `base_url` 은 필수입니다. 나머지 키는 생략하면 위 질문의 기본값이 적용되고, `business_flow` 가 없으면 `GET /` 한 단계가 들어갑니다.
+
 ```bash
 # 설정 파일로 생성 (에이전트는 이 방식을 사용)
-python3 scripts/generate_locust.py --config my-test_config.json --output ./output
+python3 scripts/generate_locust.py --config my-test_config.json --output <출력 폴더>
 
 # Taurus 검증 없이 생성 (대상이 운영 주소이거나 쓰기·삭제 단계가 있을 때)
-python3 scripts/generate_locust.py --config my-test_config.json --output ./output --no-validate
+python3 scripts/generate_locust.py --config my-test_config.json --output <출력 폴더> --no-validate
 
 # 대화형 모드 (사람이 터미널에서 직접 답할 때). 답한 내용은 output/<test_name>_config.json 에 저장됩니다
 python3 scripts/generate_locust.py
@@ -158,7 +160,7 @@ bzt output/<test_name>/locustfile.py \
   -o execution.hold-for=10s
 ```
 
-> Taurus가 설치돼 있으면 이 검증은 설정의 Base URL로 실제 요청을 약 10초간 보냅니다. 플로우에 쓰기·삭제 단계가 있으면 그 요청도 나갑니다. 운영 주소를 대상으로 할 때는 `--no-validate` 로 검증을 건너뛰거나, 검증용 주소로 생성한 뒤 실행 시 `BASE_URL` 환경변수로 대상을 바꾸세요.
+> Taurus가 스크립트를 실행하면 설정의 Base URL로 실제 요청이 약 10초간 나갑니다. 플로우에 쓰기·삭제 단계가 있으면 그 요청도 나갑니다. 운영 주소를 대상으로 할 때는 `--no-validate` 로 검증을 건너뛰세요.
 
 ---
 
@@ -192,6 +194,20 @@ bzt output/<test_name>/locustfile.py \
 - **인증**: `on_start()`에서 인증 처리 (VU별)
 - **Teardown**: `@events.test_stop` 리스너로 테스트 종료 후 처리
 - **catch_response**: 상세한 오류 추적을 위해 context manager 패턴 사용
+
+---
+
+## 알려진 제한
+
+- `peak_users`, `spawn_rate`, `run_time` 은 스크립트에 들어가지 않습니다. 사용자 수·증가 속도·지속 시간은 AWS DLT 테스트 설정이나 `locust -u <사용자 수> -r <증가 속도> -t <시간>` 으로 지정하세요. 스크립트에 반영되는 부하 설정은 대기 시간(`wait_min`, `wait_max`)뿐입니다.
+- 응답에서 추출한 값(`self.ctx`)과 CSV에서 고른 행(`self.record`)은 다음 단계의 경로나 본문에 자동으로 들어가지 않습니다. 추출 경로는 응답 최상위 키만 됩니다(`data.id` 같은 중첩 경로는 안 됨).
+- 요청 본문에 `true`, `false`, `null` 이 있으면 생성된 파일이 실행 중 `NameError` 로 멈춥니다(JSON 표기가 Python 코드에 그대로 들어감).
+- 정리(teardown) 호출에는 인증 헤더가 붙지 않습니다. 대상 주소는 `--host` 를 주지 않으면 생성 시점의 Base URL입니다(`BASE_URL` 환경변수는 부하 단계에만 적용).
+- `sequential` 데이터 선택은 사용자마다 첫 행부터 시작하므로 모든 사용자가 같은 행을 씁니다.
+- 설정값은 이스케이프 없이 들어갑니다. 단계 이름·경로·헤더에 큰따옴표나 역슬래시가 있으면 파일 문법이 깨집니다.
+- `default_body` 는 묻기만 하고 스크립트에 쓰이지 않습니다.
+- 생성된 파일은 Python 3.10 이상이 필요합니다.
+- 자체 테스트는 파일이 생성되고 Python 문법에 맞는지만 확인합니다. Locust에서 실행해 본 결과는 없습니다. Taurus가 `.py` 파일을 직접 받아 실행하는지도 확인하지 않았습니다.
 
 ---
 

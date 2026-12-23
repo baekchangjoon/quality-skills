@@ -1,6 +1,6 @@
 ---
 name: k6-load-test
-description: Generates a k6 load test script (.js) and a ZIP package for Distributed Load Testing on AWS (DLT). Asks for the target URL, the load shape (virtual users, ramp-up, steady state, ramp-down), p95 and error-rate thresholds, authentication (JWT login, API key, Basic, OAuth2 client credentials), an ordered list of API calls with expected status codes and values passed between steps, CSV test data and teardown calls, then fills a Jinja2 template with a Python generator. Credentials stay in environment variables. Can dry-run the result with Taurus (bzt). Use when asked to write a k6 script, a load or performance test for an HTTP API, or a k6 test package for AWS DLT.
+description: Generates a k6 load test script (.js) and a ZIP package for Distributed Load Testing on AWS (DLT). Asks for the target URL, the load shape (virtual users, ramp-up, steady state, ramp-down), p95 and error-rate thresholds, authentication (JWT login, API key, Basic, OAuth2 client credentials), an ordered list of API calls with expected status codes, CSV test data and teardown calls, then fills a Jinja2 template with a Python generator. Credentials stay in environment variables. Can dry-run the result with Taurus (bzt). Use when asked to write a k6 script, a load or performance test for an HTTP API, or a k6 test package for AWS DLT.
 compatibility: Python 3.9+ with Jinja2 3.1+ to generate. Taurus (bzt) only for the optional dry run. The generated script runs on k6 or on Distributed Load Testing on AWS.
 metadata:
   author: baekchangjoon
@@ -184,12 +184,14 @@ testuser2,pass456,PROD002
 
 수집한 정보를 설정 파일(JSON)로 저장하고 `--config` 로 생성기를 실행하세요. 설정 파일의 키와 값 형식은 [예시 설정](assets/example-config.json)을 따릅니다. 대화형 모드는 터미널 입력을 기다리므로 에이전트는 사용하지 않습니다.
 
+`test_name` 과 `base_url` 은 필수입니다. 나머지 키는 생략하면 위 질문의 기본값이 적용되고, `business_flow` 가 없으면 `GET /` 한 단계가 들어갑니다.
+
 ```bash
 # 설정 파일로 생성 (에이전트는 이 방식을 사용)
-python3 scripts/generate_k6.py --config my-test_config.json --output ./output
+python3 scripts/generate_k6.py --config my-test_config.json --output <출력 폴더>
 
 # Taurus 검증 없이 생성 (대상이 운영 주소이거나 쓰기·삭제 단계가 있을 때)
-python3 scripts/generate_k6.py --config my-test_config.json --output ./output --no-validate
+python3 scripts/generate_k6.py --config my-test_config.json --output <출력 폴더> --no-validate
 
 # 대화형 모드 (사람이 터미널에서 직접 답할 때). 답한 내용은 output/<test_name>_config.json 에 저장됩니다
 python3 scripts/generate_k6.py
@@ -207,7 +209,7 @@ bzt output/<test_name>/<test_name>.js \
   -o execution.hold-for=10s
 ```
 
-> Taurus가 설치돼 있으면 이 검증은 설정의 Base URL로 실제 요청을 약 10초간 보냅니다. 플로우에 쓰기·삭제 단계가 있으면 그 요청도 나갑니다. 운영 주소를 대상으로 할 때는 `--no-validate` 로 검증을 건너뛰거나, 검증용 주소로 생성한 뒤 실행 시 `BASE_URL` 환경변수로 대상을 바꾸세요.
+> Taurus가 스크립트를 실행하면 설정의 Base URL로 실제 요청이 약 10초간 나갑니다. 플로우에 쓰기·삭제 단계가 있으면 그 요청도 나갑니다. 운영 주소를 대상으로 할 때는 `--no-validate` 로 검증을 건너뛰거나, 검증용 주소로 생성한 뒤 실행 시 `BASE_URL` 환경변수로 대상을 바꾸세요.
 
 ---
 
@@ -237,7 +239,7 @@ bzt output/<test_name>/<test_name>.js \
 ## 생성 스크립트 특징
 
 - **순차 실행**: `group()`으로 비즈니스 플로우 단계 순서 보장
-- **외부 데이터**: `SharedArray` + `papaparse`로 CSV 로드
+- **외부 데이터**: `SharedArray` + `papaparse`로 CSV 로드 (행을 요청에 넣는 부분은 직접 작성)
 - **동적 인증**: `setup()`에서 토큰 발급, 모든 VU에서 공유
 - **커스텀 메트릭**: Counter/Rate/Trend로 상세 성능 측정
 - **Teardown**: 테스트 종료 후 자동 데이터 정리
@@ -266,6 +268,16 @@ AI: K6 스크립트를 생성하겠습니다. 몇 가지 정보가 필요합니�
 
 AI: 감사합니다. 다음으로 인증 방식을 알려주세요 (없으면 "없음")...
 ```
+
+---
+
+## 알려진 제한
+
+- 응답에서 추출한 값(`ctx`)과 CSV에서 고른 행(`record`)은 스크립트에 변수로만 들어갑니다. 다음 단계의 경로나 본문에 자동으로 들어가지 않으므로, 사용하려면 생성된 스크립트를 직접 고쳐야 합니다.
+- 설정값은 이스케이프 없이 스크립트에 들어갑니다. 단계 이름·경로·헤더에 작은따옴표나 역슬래시가 있으면 스크립트 문법이 깨집니다.
+- `default_body` 는 묻기만 하고 스크립트에 쓰이지 않습니다.
+- 자체 테스트는 스크립트가 생성되고 JavaScript 문법에 맞는지만 확인합니다. k6에서 실행해 본 결과는 없습니다.
+- Taurus가 `.js` 파일을 직접 받아 실행하는지는 확인하지 않았습니다.
 
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: jmeter-load-test
-description: Generates an Apache JMeter test plan (.jmx) and a ZIP package for Distributed Load Testing on AWS (DLT). Asks for the target URL, the load shape (threads, ramp-up, loop count, duration), authentication (JWT login, API key, Basic, OAuth2 client credentials), an ordered list of HTTP samplers with expected status codes and values extracted for later steps, CSV test data and teardown calls, then fills a Jinja2 template with a Python generator. Credentials stay in JMeter properties. Can dry-run the result with Taurus (bzt). Use when asked to write a JMeter test plan, a .jmx load or performance test for an HTTP API, or a JMeter test package for AWS DLT.
+description: Generates an Apache JMeter test plan (.jmx) and a ZIP package for Distributed Load Testing on AWS (DLT). Asks for the target URL, the load shape (threads, ramp-up, loop count, duration), authentication (JWT login, API key, Basic, OAuth2 client credentials), an ordered list of HTTP samplers with expected status codes and JSON values extracted into JMeter variables, CSV test data and teardown calls, then fills a Jinja2 template with a Python generator. Credentials stay in JMeter properties. Can dry-run the result with Taurus (bzt). Use when asked to write a JMeter test plan, a .jmx load or performance test for an HTTP API, or a JMeter test package for AWS DLT.
 compatibility: Python 3.9+ with Jinja2 3.1+ to generate. Taurus (bzt) only for the optional dry run. The generated plan targets JMeter 5.x and runs on JMeter or on Distributed Load Testing on AWS.
 metadata:
   author: baekchangjoon
@@ -136,14 +136,16 @@ tearDown ThreadGroup으로 테스트 종료 후 처리합니다.
 
 수집한 정보를 설정 파일(JSON)로 저장하고 `--config` 로 생성기를 실행하세요. 설정 파일의 키와 값 형식은 [예시 설정](assets/example-config.json)을 따릅니다. 대화형 모드는 터미널 입력을 기다리므로 에이전트는 사용하지 않습니다.
 
+`test_name` 과 `base_url` 은 필수입니다. 나머지 키는 생략하면 위 질문의 기본값이 적용되고, `business_flow` 가 없으면 `GET /` 한 단계가 들어갑니다.
+
 JMeter 설정 파일은 다른 두 스킬과 형식이 다릅니다. 단계의 `body` 는 JSON 문자열, `expected_status` 는 문자열, 대기 시간은 밀리초 단위 `think_time_ms` 입니다.
 
 ```bash
 # 설정 파일로 생성 (에이전트는 이 방식을 사용)
-python3 scripts/generate_jmeter.py --config my-test_config.json --output ./output
+python3 scripts/generate_jmeter.py --config my-test_config.json --output <출력 폴더>
 
 # Taurus 검증 없이 생성 (대상이 운영 주소이거나 쓰기·삭제 단계가 있을 때)
-python3 scripts/generate_jmeter.py --config my-test_config.json --output ./output --no-validate
+python3 scripts/generate_jmeter.py --config my-test_config.json --output <출력 폴더> --no-validate
 
 # 대화형 모드 (사람이 터미널에서 직접 답할 때). 답한 내용은 output/<test_name>_config.json 에 저장됩니다
 python3 scripts/generate_jmeter.py
@@ -159,7 +161,7 @@ bzt output/<test_name>/<test_name>.jmx \
   -o execution.hold-for=10s
 ```
 
-> Taurus가 설치돼 있으면 이 검증은 설정의 Base URL로 실제 요청을 약 10초간 보냅니다. 플로우에 쓰기·삭제 단계가 있으면 그 요청도 나갑니다. 운영 주소를 대상으로 할 때는 `--no-validate` 로 검증을 건너뛰세요. 이 테스트 플랜은 대상 호스트를 생성 시점의 Base URL로 고정하므로 실행 시 `BASE_URL` 로 바꿀 수 없습니다.
+> Taurus가 스크립트를 실행하면 설정의 Base URL로 실제 요청이 약 10초간 나갑니다. 플로우에 쓰기·삭제 단계가 있으면 그 요청도 나갑니다. 운영 주소를 대상으로 할 때는 `--no-validate` 로 검증을 건너뛰세요. 이 테스트 플랜은 대상 호스트를 생성 시점의 Base URL로 고정하므로 실행 시 `BASE_URL` 로 바꿀 수 없습니다.
 
 ---
 
@@ -205,7 +207,7 @@ TestPlan
 
 | 변수명 | 설명 |
 |--------|------|
-| `BASE_URL` | 테스트 대상 URL |
+| `BASE_URL` | 적용되지 않음. 대상은 생성 시점의 Base URL로 고정됩니다 (알려진 제한 참고) |
 | `AUTH_USERNAME` | 인증 사용자명 |
 | `AUTH_PASSWORD` | 인증 비밀번호 |
 | `API_KEY` | API 키 |
@@ -222,6 +224,19 @@ TestPlan
 - **응답 검증**: Response Assertion으로 상태코드 검증
 - **변수 추출**: JSON Extractor로 응답값 추출 및 다음 단계 전달
 - **Teardown**: tearDown ThreadGroup으로 테스트 종료 후 자동 실행
+
+---
+
+## 알려진 제한
+
+- 대상 호스트·포트·프로토콜은 생성 시점의 Base URL로 고정됩니다. 실행 시 `BASE_URL` 로 바꿀 수 없고, Base URL의 경로 부분(`https://host/api` 의 `/api`)은 버려집니다.
+- OAuth2는 Token URL 전체를 서버 이름 칸에 넣으므로 토큰 요청이 만들어지지 않습니다.
+- 정리(tearDown) 요청에는 공통 헤더와 인증 헤더가 붙지 않습니다.
+- `p95_threshold` 와 `default_body` 는 묻기만 하고 테스트 플랜에 쓰이지 않습니다.
+- POST·PUT 본문에 `Content-Type` 이 자동으로 붙지 않습니다. 공통 헤더에 `Content-Type: application/json` 을 넣으세요.
+- 값 추출에 쓰는 `JSONPathExtractor` 는 JMeter 기본 구성요소가 아니라 플러그인일 수 있습니다(확인하지 않음).
+- 설정값은 이스케이프 없이 XML에 들어갑니다(요청 본문과 공통 쿼리 파라미터 제외). 단계 이름·경로·헤더에 `<` 나 `&` 가 있으면 XML이 깨집니다.
+- 자체 테스트는 테스트 플랜이 생성되고 XML 형식에 맞는지만 확인합니다. JMeter에서 실행해 본 결과는 없습니다.
 
 ---
 
