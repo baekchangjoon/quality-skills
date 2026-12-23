@@ -61,7 +61,8 @@ class Generated:
             command.append("--no-validate")
         # cwd is the temporary directory: the generator must find its template from any directory.
         self.run = subprocess.run(command, cwd=self.work, env=env, capture_output=True, text=True, timeout=180)
-        name = config.get("test_name", "missing")
+        name = config.get("test_name", "missing") if isinstance(config, dict) else "missing"
+        name = name if isinstance(name, str) else "missing"
         self.script_path = os.path.join(self.out, name, SCRIPT_NAME[engine].format(name=name))
         self.zip_path = os.path.join(self.out, name + "_" + engine + ".zip")
         self.script = ""
@@ -228,6 +229,37 @@ class GeneratorCase(unittest.TestCase):
                 # nothing was written next to the config or inside the (possibly created, empty) output folder
                 self.assertLessEqual(set(os.listdir(run.work)), {"config.json", "out"})
                 self.assertEqual(os.listdir(run.out) if os.path.isdir(run.out) else [], [])
+
+    def test_object_or_list_where_one_value_belongs_is_refused(self):
+        """A list or object is pasted in as Python text, with quotes of its own: ['+evil()+'] would run in a k6 script."""
+        step = {"name": "one", "method": "GET", "endpoint": "/x"}
+        cases = [
+            ({"base_url": ["+evil()+"]}, "base_url"),
+            ({"test_name": ["bare-flow"]}, "test_name"),
+            ({"auth_type": "jwt", "auth_endpoint": {"x": "); evil(); ("}}, "auth_endpoint"),
+            ({"common_headers": {"X-A": ["+evil()+"]}}, "common_headers.X-A"),
+            ({"common_query_params": {"q": {"a": "b"}}}, "common_query_params.q"),
+            ({"common_headers": ["X-A: 1"]}, "common_headers"),
+            ({"business_flow": {"name": "one"}}, "business_flow"),
+            ({"business_flow": ["GET /x"]}, "business_flow[1]"),
+            ({"business_flow": [dict(step, name=["+evil()+"])]}, "business_flow[1].name"),
+            ({"business_flow": [dict(step, endpoint=["/x"])]}, "business_flow[1].endpoint"),
+            ({"business_flow": [dict(step, extract="id")]}, "business_flow[1].extract"),
+            ({"business_flow": [dict(step, extract={"var": ["id"], "path": "id"})]}, "business_flow[1].extract"),
+            ({"cleanup_enabled": True, "cleanup_steps": [dict(step, endpoint={"a": "b"})]}, "cleanup_steps[1].endpoint"),
+        ]
+        for extra, named in cases:
+            with self.subTest(extra=extra):
+                run = self.generate(dict(BARE, **extra))
+                self.assertEqual(run.run.returncode, 2, run.run.stdout[-800:] + run.run.stderr[-800:])
+                self.assertIn(named, run.run.stderr)
+                self.assertNotIn("Traceback", run.run.stderr)
+                self.assertEqual(os.listdir(run.out) if os.path.isdir(run.out) else [], [])
+
+    def test_config_that_is_not_an_object_is_refused(self):
+        run = self.generate(["not", "a", "config"])
+        self.assertEqual(run.run.returncode, 2, run.run.stdout[-800:] + run.run.stderr[-800:])
+        self.assertNotIn("Traceback", run.run.stderr)
 
     def test_lowercase_method_gives_the_same_script(self):
         """'post' used to pass as a method but lose its request body."""

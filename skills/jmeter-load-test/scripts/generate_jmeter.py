@@ -300,6 +300,44 @@ def _strings(value, where: str):
         yield where, value
 
 
+# The only places where a config holds an object or a list. Anywhere else the template would
+# paste the container in as Python text, quotes and brackets included.
+CONTAINERS = {"common_headers": dict, "common_query_params": dict, "business_flow": list, "cleanup_steps": list}
+
+
+def _one_value(value, where: str) -> None:
+    if isinstance(value, (dict, list)):
+        _stop(f"{where}: 객체나 배열이 아니라 값 하나여야 합니다")
+
+
+def _check_shapes(config: dict) -> None:
+    for key, value in config.items():
+        kind = CONTAINERS.get(key)
+        if key == "default_body" or (kind is not None and value is None):
+            continue
+        if kind is None:
+            _one_value(value, key)
+        elif not isinstance(value, kind):
+            _stop(f"{key}: {'객체' if kind is dict else '배열'}여야 합니다")
+    for key in ("common_headers", "common_query_params"):
+        for name, value in (config.get(key) or {}).items():
+            _one_value(value, f"{key}.{name}")
+    for group in ("business_flow", "cleanup_steps"):
+        for number, step in enumerate(config.get(group) or [], 1):
+            where = f"{group}[{number}]"
+            if not isinstance(step, dict):
+                _stop(f"{where}: 객체여야 합니다")
+            for key, value in step.items():
+                if key == "body":
+                    continue
+                if key == "extract":
+                    names = value if isinstance(value, dict) else {}
+                    if not (isinstance(names.get("var"), str) and isinstance(names.get("path"), str)) or len(names) != 2:
+                        _stop(f"{where}.extract: 문자열 var 와 path 만 가진 객체여야 합니다")
+                else:
+                    _one_value(value, f"{where}.{key}")
+
+
 def _number(value, kind, where: str):
     """The value as a number of the given kind, or stop: these are written into the script unquoted."""
     try:
@@ -341,6 +379,9 @@ def complete_config(config: dict) -> dict:
     Required: test_name, base_url, and the keys a switched-on feature cannot work without
     (jwt: auth_endpoint, oauth2: token_url, use_test_data: csv_columns, every step: endpoint).
     """
+    if not isinstance(config, dict):
+        _stop("설정 파일의 최상위는 객체여야 합니다")
+    _check_shapes(config)
     missing = [key for key in ("test_name", "base_url") if not config.get(key)]
     if missing:
         _stop("필수 키가 없습니다: " + ", ".join(missing))
