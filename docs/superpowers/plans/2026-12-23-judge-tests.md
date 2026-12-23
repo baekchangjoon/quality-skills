@@ -13,7 +13,7 @@
 
 ## Global Constraints
 
-- `judge_report.py`는 Python 3 표준 라이브러리만 import한다. 네트워크를 쓰지 않는다.
+- `judge_report.py`와 이 스킬의 시험 파일(`tests/test_judge_*.py`, `tests/judge_e2e_cases.py`)은 Python 3 표준 라이브러리만 import한다. CI의 `selftest` job은 아무것도 설치하지 않는다. 네트워크를 쓰지 않는다.
 - `SKILL.md` 본문과 `references/`는 한국어, 머리말 `description`은 영어(1024자 이하)다. `README.md`는 영어 그대로 둔다.
 - 스크립트의 종료 코드는 0(보고서를 만듦)과 2(입력을 읽지 못함, 판정된 테스트 0개, 사용법 오류)뿐이다. 지적을 이유로 실패하지 않는다.
 - 스크립트는 `--root` 밖의 파일을 열지 않는다.
@@ -62,6 +62,8 @@
 - Create: `tests/judge-fixtures/repo/scripts/Tool.java`
 - Create: `tests/judge-fixtures/repo/pytests/test_sample.py`
 - Create: `tests/judge-fixtures/repo/src/test/java/api/FormsIT.java`
+- Create: `tests/judge-fixtures/repo/src/main/java/demo/it/Service.java`
+- Create: `tests/judge-fixtures/repo/src/test/java/demo/PriceCalculatorTest.java`
 - Create: `tests/judge_e2e_cases.py`, `tests/judge-selftest.sh`
 
 **Interfaces:**
@@ -78,6 +80,8 @@
   - 그 밖에 `// @Test` 다음의 `void notATest()`와, 블록 주석 안의 `@Test void commentedOut()`이 있다. 둘은 테스트로 세면 안 된다.
 - `ApiSupport.java`: 테스트가 부르는 도우미. `.body("city", equalTo(expected));`가 한 번만 나온다(상수 `HELPER_LINE`).
 - `scripts/Tool.java`: 테스트 폴더 밖이고 `src/main` 밖인 Java 파일. `int answer = 42;` 한 줄이 있다.
+- `src/main/java/demo/it/Service.java`: 패키지 이름에 `it`이 든 제품 코드. `int retries = 3;` 한 줄이 있다.
+- `src/test/java/demo/PriceCalculatorTest.java`: REST Assured를 쓰지 않는 JUnit 단위 테스트(REQ-025의 대상). `@Test void addsTax()` 하나가 있다.
 - `pytests/test_sample.py`: `def test_ok(): assert 1 == 1`.
 - `src/test/java/api/FormsIT.java`: 클래스에 `@TestInstance(TestInstance.Lifecycle.PER_CLASS)`와 `@TestMethodOrder(MethodOrderer.OrderAnnotation.class)`가 붙어 있다. 테스트 메서드 넷: `qualified`(`@org.junit.jupiter.api.Test`), `sameLine`(`@Test @Order(1) void sameLine()`), `generic`(`@Test public <T> List<T> generic() throws Exception`), 그리고 `@Nested class Inner` 안의 `nested`.
 
@@ -91,21 +95,25 @@
 | `test_req_001_invalid_json` | `not json` | 종료 2, 표준 오류에 파일 이름 |
 | `test_req_001_bad_top_level` | `[]`, `{"tests": {}}`, `scope.files`가 문자열인 결과 | 셋 다 종료 2 |
 | `test_req_002_missing_field` | `surviving_defect` 없는 `does-not-guard` | `tests`에 없음, `dropped[0].reason`에 `surviving_defect` |
-| `test_req_002_bad_types` | `verdict: "weak"` / `line: "70"` / `product: "x"` 세 항목 | 셋 다 `dropped` |
+| `test_req_002_bad_types` | `verdict: "weak"` / `line: "70"` / `line: true` / `product: "x"` / `product.text: "  "` / `test: "OwnerApiIT."` 여섯 항목 | 여섯 다 `dropped` |
 | `test_req_002_unknown_kind` | `kind: "weird"`인 올바른 항목 | `verdict == "does-not-guard"`, `kind == "other"` |
 | `test_req_003_declaration` | `line`이 틀린 항목 / 없는 메서드 / 없는 파일 | 첫째는 선언 줄로 바뀜, 둘째와 셋째는 `dropped` |
+| `test_req_003_not_a_test_method` | `test: "OwnerApiIT.notATest"` | `dropped`(이유에 `테스트 메서드`) |
 | `test_req_004_evidence_ok` | 올바른 `does-not-guard` | `verdict == "does-not-guard"`, `dropped == []` |
 | `test_req_005_line_slack` | `product.line = SAVE_LINE + 2` / `SAVE_LINE + 3` | 첫째는 지적이 남고 `product.line == SAVE_LINE`, 둘째는 `cannot-judge` |
 | `test_req_006_evidence_mismatch` | `product.text`가 파일에 없는 글 | `verdict == "cannot-judge"`, `why`에 `근거 불일치`, `dropped`에 `product` |
 | `test_req_007_product_in_scope` | `product.file`이 `OwnerApiIT.java` | `cannot-judge`, 이유에 `테스트 코드` |
 | `test_req_007_product_other_test` | `product.file`이 `ApiSupport.java`(범위 밖) | 위와 같음 |
 | `test_req_007_product_root` | `product.file`이 `scripts/Tool.java`, `--product-root src/main` | `cannot-judge`. `--product-root` 없이는 지적이 남음 |
-| `test_req_008_merge_agree` | 두 실행 모두 `does-not-guard` | `does-not-guard`, `agree == "2/2"` |
+| `test_req_007_product_root_replaces_heuristic` | `product.file`이 `src/main/java/demo/it/Service.java` | 옵션 없이는 `cannot-judge`, `--product-root src/main`이면 지적이 남음 |
+| `test_req_008_merge_agree` | 두 실행 모두 `does-not-guard`. 그리고 실행 하나 | `does-not-guard`, `agree == "2/2"`. 실행이 하나면 `agree == "1/1"` |
 | `test_req_008_merge_disputed` | `guards`와 `does-not-guard` | `tests`에 없음, `disputed[0].votes`에 실행별 판정 |
 | `test_req_008_min_agree` | 세 실행 중 둘이 `does-not-guard`(둘째와 셋째), `--min-agree 2` | `does-not-guard`, `agree == "2/3"`, `why`가 둘째 실행의 것 |
 | `test_req_008_both_mismatch` | 두 실행 모두 근거가 틀린 `does-not-guard` | `cannot-judge` |
 | `test_req_008_duplicate` | 한 실행 안에 같은 테스트 항목 둘 | 첫 항목의 판정, 둘째는 `dropped`(이유에 `중복`) |
 | `test_req_008_scope_union` | `scope.files`가 다른 두 실행 | 출력 `scope.files`가 합집합, 정렬됨 |
+| `test_req_008_tie` | 네 실행, `guards` 둘과 `does-not-guard` 둘, `--min-agree 2` | `disputed` |
+| `test_req_008_confirmation_precedence` | 같은 `does-not-guard` 두 실행, 확인 기록이 `confirmed`와 `refuted`. 두 순서 모두 | 둘 다 `refuted`에 있음 |
 | `test_req_008_min_agree_range` | 두 실행, `--min-agree 0` / `3` / `x` | 셋 다 종료 2, 표준 오류에 `--min-agree` |
 | `test_req_009_missing` | 넷 중 `updatePersists`, `createReturnsId`만 판정 | `missing`에 `invalidAmount`, `skipped`가 파일과 줄과 함께 |
 | `test_req_009_stacked_annotations` | 판정 없음(`--allow-empty`) | `missing`에 `invalidAmount` |
@@ -113,10 +121,14 @@
 | `test_req_009_disabled` | 판정 없음(`--allow-empty`) | `missing`에 `skipped` |
 | `test_req_009_declaration_forms` | `FormsIT.java`만 범위, 판정 없음(`--allow-empty`) | `missing`에 `qualified`, `sameLine`, `generic`, `nested`가 모두 있음 |
 | `test_req_009_longer_annotation_names` | 같은 입력 | `missing`의 이름이 정확히 그 넷. `@TestInstance`, `@TestMethodOrder` 때문에 생긴 항목이 없음 |
+| `test_req_009_unread_file` | `scope.files`와 `unread`에 모두 `FormsIT.java`, 그 파일의 판정 없음 | `missing`에 `FormsIT.java`의 메서드가 없음 |
+| `test_req_009_refuted_not_missing` | `refuted`인 `updatePersists` | `missing`에 `updatePersists`가 없음 |
+| `test_req_010_nonexistent_file` | `scope.files`에 `src/test/java/api/Gone.java` | `unchecked_files`에 그 경로와 이유 `파일 없음` |
 | `test_req_010_unknown_extension` | `scope.files`에 `pytests/test_sample.py`, 그 파일의 `guards` 판정 | 종료 0, `unchecked_files`에 그 파일과 이유 `모르는 확장자`, 판정이 남음 |
 | `test_req_011_empty` | `tests: []` | 종료 2 |
 | `test_req_011_allow_empty` | 같은 입력, `--allow-empty` | 종료 0 |
 | `test_req_011_all_mismatch` | 근거가 틀린 `does-not-guard` 하나뿐 | 종료 2 |
+| `test_req_011_refuted_counts` | `refuted`인 `does-not-guard` 하나뿐 | 종료 0 |
 | `test_req_012_advisory` | 올바른 `does-not-guard` | 종료 0 |
 | `test_req_012_confirmed_advisory` | `mode: "confirm"`, `confirmation.status: "confirmed"` | 종료 0 |
 | `test_req_013_refuted` | `refuted`인 `does-not-guard` 하나, `guards` 하나 | `summary["does-not-guard"] == 0`, `refuted`에 그 항목 |
@@ -179,7 +191,9 @@ git commit -m "test(judge-tests): add acceptance cases and fixture repo (red)"
   - `normalize_path(path: str) -> str`: `./` 접두와 역슬래시를 정리한 POSIX 상대 경로.
   - `inside_root(root: str, relative: str) -> str | None`: 상대 경로이고 풀어 쓴 결과가 `root` 안이면 절대 경로, 아니면 `None`. 심볼릭 링크는 `os.path.realpath`로 푼다.
   - `find_test_methods(source: str, extension: str) -> list[tuple[str, int]] | None`: `(메서드 이름, 선언 줄)`. 표에 없는 확장자면 `None`.
-  - `is_test_code(path: str, scope_files: set[str], product_roots: list[str]) -> bool`.
+  - `is_test_code(path: str, scope_files: set[str], product_roots: list[str]) -> bool`: `scope_files`에 있으면 항상 참. `product_roots`가 비어 있으면 경로의 폴더 이름이 `TEST_DIR_NAMES`에 있는지로, 비어 있지 않으면 어느 `product_roots` 안에도 없는지로 가른다.
+  - `method_name(test: str) -> str`: 마지막 `.` 뒤. `.`이 없으면 전체.
+  - `matches_line(lines: list[str], line: int, text: str) -> int | None`: 맞는 줄 번호. 찾는 순서는 `line`, `line - 1`, `line + 1`, `line - 2`, `line + 2`.
   - `verify_run(run: dict, root: str, product_roots: list[str]) -> tuple[list[dict], list[dict]]`: `(검증을 거친 항목들, dropped)`. 근거 불일치인 `does-not-guard`와 `untestable`은 `verdict`를 `cannot-judge`로, `why`를 `근거 불일치: <무엇이>`로 바꿔 항목에 남기고 `dropped`에도 넣는다.
 - `dropped` 항목의 모양: `{"run": 1, "file": ..., "test": ..., "reason": ...}`. `run`은 명령줄에서의 순서(1부터)다.
 
@@ -214,6 +228,13 @@ def test_is_test_code(self):
     self.assertFalse(jr.is_test_code("scripts/Tool.java", set(), []))
     self.assertTrue(jr.is_test_code("scripts/Tool.java", set(), ["src/main"]))
     self.assertTrue(jr.is_test_code("a/B.java", {"a/B.java"}, []))
+    self.assertTrue(jr.is_test_code("src/main/java/demo/it/Service.java", set(), []))
+    self.assertFalse(jr.is_test_code("src/main/java/demo/it/Service.java", set(), ["src/main"]))
+
+def test_matches_line_order(self):
+    lines = ["x", "same", "y", "same", "z"]
+    self.assertEqual(jr.matches_line(lines, 3, "same"), 2)   # 위쪽이 먼저
+    self.assertIsNone(jr.matches_line(lines, 3, "nope"))
 
 def test_blank_evidence_is_invalid(self):          # Review Focus 2
     entry = good_entry("does-not-guard")
@@ -229,6 +250,7 @@ def test_req_016_stdlib_only(self):
     modules = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     modules |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
     self.assertEqual(modules - set(sys.stdlib_module_names), set())
+    # 같은 확인을 tests/test_judge_report.py, tests/test_judge_skill_files.py, tests/judge_e2e_cases.py에도 한다(`judge_report`는 허용).
 ```
 
 - [ ] **Step 2: 실패를 확인한다.**
@@ -267,10 +289,11 @@ git commit -m "feat(judge-tests): add judge_report.py parsing, validation and ev
 - Consumes: Task 2의 `verify_run`, `find_test_methods`, `normalize_path`, `inside_root`.
 - Produces:
   - `merge_runs(verified: list[list[dict]], min_agree: int) -> tuple[list[dict], list[dict], list[dict]]`: `(tests, disputed, dropped)`. `tests`의 항목에는 `agree`(`"2/3"`)가 붙는다. `disputed` 항목은 `{"file", "test", "votes": [{"run": 1, "verdict": "guards"}, ...]}`. 정렬은 `(file, line, test)`.
-  - `find_missing(scope_files: list[str], root: str, judged: set[tuple[str, str]]) -> tuple[list[dict], list[dict]]`: `(missing, unchecked_files)`. `missing` 항목은 `{"file", "test", "line"}`, `unchecked_files` 항목은 `{"file", "reason"}`(이유는 `모르는 확장자`, `저장소 밖의 경로`, `파일 없음`). `judged`는 `tests`와 `disputed`의 `(file, 메서드 이름)`이다.
+  - `find_missing(scope_files: list[str], root: str, judged: set[tuple[str, str]]) -> tuple[list[dict], list[dict]]`: `(missing, unchecked_files)`. `missing` 항목은 `{"file", "test", "line"}`, `unchecked_files` 항목은 `{"file", "reason"}`(이유는 `모르는 확장자`, `저장소 밖의 경로`, `파일 없음`). `judged`는 `tests`, `disputed`, `refuted`의 `(file, 메서드 이름)`이다. `unread`에 있고 `judged`에 그 파일의 항목이 하나도 없는 파일은 건너뛴다(`find_missing`에 `unread_files: set[str]` 인자를 더한다).
   - `build_report(runs: list[dict], root: str, min_agree: int, product_roots: list[str]) -> dict`: 최종 JSON. 키는 `skill`, `mode`, `profile`, `scope`, `summary`, `tests`, `refuted`, `disputed`, `missing`, `dropped`, `unread`, `unchecked_files`. `summary`는 `{"runs": n, "min_agree": k, "guards": .., "does-not-guard": .., "untestable": .., "cannot-judge": .., "refuted": .., "disputed": .., "missing": .., "dropped": ..}`.
   - `main`의 옵션: `--root`(기본 `.`), `--min-agree`(기본 실행 수), `--out-json`, `--out-md`(Task 4), `--format {json,markdown}`, `--product-root`(여러 번), `--allow-empty`.
 - 메서드 이름은 `test`에서 마지막 `.` 뒤다. `mode`와 `profile`은 첫 실행의 값이다. `confirmation`이 있는 실행이 하나라도 있으면 `mode`는 `confirm`이다.
+- 합칠 때, 표가 `min_agree`개 이상인 판정이 둘 이상이면 `disputed`다. 같은 판정을 낸 실행들의 확인 기록이 다르면 `refuted`, `confirmed`, `inconclusive`, `not-run` 순으로 앞선 것을 쓴다.
 - `refuted`: 합친 뒤 `verdict == "does-not-guard"`이고 `confirmation.status == "refuted"`인 항목을 `tests`에서 빼 `refuted`로 옮긴다.
 - 요약 한 줄(표준 출력, `--out-*`만 줬을 때): `judge-tests: 4 guards, 2 does-not-guard, 1 untestable, 1 cannot-judge, 0 refuted, 1 disputed, 2 missing, 1 dropped (2 runs, min-agree 2)`.
 
@@ -299,7 +322,7 @@ def test_min_agree_out_of_range(self):              # Review Focus 4
 Run: `python3 -m unittest tests.test_judge_report -v`
 Expected: 새 시험 셋이 `AttributeError: ... has no attribute 'merge_runs'` 등으로 실패
 
-- [ ] **Step 3: `merge_runs`, `find_missing`, `build_report`를 구현하고 `main`을 완성한다.** 판정된 테스트(`guards` + `does-not-guard` + `untestable`)가 0이고 `--allow-empty`가 없으면 보고서를 쓴 뒤 표준 오류에 `judge_report: 판정된 테스트가 0개다`를 쓰고 2를 돌려준다.
+- [ ] **Step 3: `merge_runs`, `find_missing`, `build_report`를 구현하고 `main`을 완성한다.** 판정된 테스트(`guards` + `does-not-guard` + `untestable` + `refuted`)가 0이고 `--allow-empty`가 없으면 보고서를 쓴 뒤 표준 오류에 `judge_report: 판정된 테스트가 0개다`를 쓰고 2를 돌려준다.
 
 - [ ] **Step 4: 통과를 확인한다.**
 
@@ -465,6 +488,8 @@ class JudgeSkillFilesTest(unittest.TestCase):
         description = re.search(r"(?m)^description: (.+)$", head).group(1)
         self.assertLessEqual(len(description), 1024)
         self.assertTrue(description.isascii())
+        for key in ("compatibility:", "metadata:", "author:", "version:", "language: ko"):
+            self.assertIn(key, head)
         links = re.findall(r"\]\(((?:references|scripts)/[^)#]+)\)", text)
         self.assertTrue(links)
         for link in links:
@@ -549,7 +574,7 @@ Expected: 종료 코드 0
   - 기준이 틀렸다: 제품 코드를 다시 읽어 기준이 틀렸음이 확인되면, 요구사항명세의 그 줄을 고치고 이유를 적는다. 설계 6.2의 표도 같이 고친다.
   - 고친 뒤 그 대상을 세 번 다시 돌린다. 다시 돌리는 것은 두 번까지 한다. 그래도 통과하지 못하면 그대로 기록하고 사용자에게 알린다.
 
-- [ ] **Step 6: REQ-025를 확인한다.** `tests/judge-fixtures/repo`의 사본에서 `src/test/java/api/OwnerApiIT.java`와, 이 확인을 위해 사본에만 더한 REST Assured를 쓰지 않는 JUnit 단위 테스트 파일을 범위로 주고 한 번 돌린다. 단위 테스트 파일이 `unread`에 있고 `tests`에 그 파일의 항목이 없으면 통과다.
+- [ ] **Step 6: REQ-025를 확인한다.** `tests/judge-fixtures/repo`의 사본에서 `src/test/java/api/OwnerApiIT.java`와 `src/test/java/demo/PriceCalculatorTest.java`를 범위로 주고 한 번 돌린다. 단위 테스트 파일이 `unread`에 있고 `tests`에 그 파일의 항목이 없으면 통과다.
 
 - [ ] **Step 7: 실행별 JSON, 합친 결과, 보고서, 프롬프트를 `docs/checks/judge-tests-eval/`에 두고 커밋한다.**
 
