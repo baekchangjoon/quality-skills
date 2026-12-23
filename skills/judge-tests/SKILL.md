@@ -44,7 +44,7 @@ metadata:
    3. 테스트가 부르는 제품 코드를 연다. `claim`을 구현하는 줄을 찾는다.
    4. 그 줄을 지우거나 값을 바꾼다고 하고, **이 테스트의 입력으로** 실패하는 단언이 있는지 본다.
    5. 아래 표로 판정한다.
-3. **결과를 쓴다.** 아래 형식의 JSON 하나다. 부르는 쪽이 경로를 줬으면 그 파일에 쓰고, 안 줬으면 응답으로 낸다. 대상 저장소 안에는 쓰지 않는다.
+3. **결과를 쓴다.** 아래 형식의 JSON 하나다. 부르는 쪽이 경로를 줬으면 그 파일에 쓰고, 안 줬으면 응답으로 낸다. 만드는 파일은 그 JSON 하나다. 보고서, 요약, JSON을 만드는 스크립트 같은 다른 파일은 어디에도 만들지 않는다. 대상 저장소 안에는 쓰지 않는다.
 
 ## 판정
 
@@ -121,11 +121,11 @@ metadata:
 
 ## 보고서 만들기
 
-판정 결과는 스크립트로 검증하고 보고서로 만든다. 스킬 폴더 기준 경로이고, 대상 저장소 루트에서 실행한다.
+판정 결과는 스크립트로 검증하고 보고서로 만든다. 이 단계는 부르는 쪽이 보고서를 달라고 했을 때만 하고, 출력은 부르는 쪽이 준 경로에 쓴다. 경로를 받지 못했으면 묻는다. 스크립트 경로는 스킬 폴더 기준이다.
 
 ```bash
-python3 scripts/judge_report.py run.json --root . --out-json judge.json --out-md judge.md
-python3 scripts/judge_report.py run1.json run2.json run3.json --root . --min-agree 2 --out-md judge.md
+python3 scripts/judge_report.py run.json --root <대상 저장소> --out-json <받은 경로>/judge.json --out-md <받은 경로>/judge.md
+python3 scripts/judge_report.py run1.json run2.json run3.json --root <대상 저장소> --min-agree 2 --out-md <받은 경로>/judge.md
 ```
 
 `scripts/judge_report.py`가 하는 일:
