@@ -51,7 +51,7 @@ const COMMON_HEADERS = {};
 {% endif %}
 
 {% if common_query_params %}
-const COMMON_PARAMS = '{{ common_query_params | dictsort | map(attribute=0) | zip(common_query_params.values()) | map('join', '=') | join('&') }}';
+const COMMON_PARAMS = '{{ common_query_params | dictsort | map('join', '=') | join('&') }}';
 {% else %}
 const COMMON_PARAMS = '';
 {% endif %}
