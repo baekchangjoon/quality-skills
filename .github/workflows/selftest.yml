@@ -81,3 +81,19 @@ jobs:
         run: python -m pip install --quiet semgrep==1.189.0
       - name: restassured-index-source and restassured-index-jdeps self-test
         run: bash tests/index-selftest.sh
+
+  springcov:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: |
+            skills/business-rule-coverage/tool/pom.xml
+            skills/response-assertion-coverage/tool/pom.xml
+      - name: business-rule-coverage and response-assertion-coverage self-test
+        run: bash tests/springcov-selftest.sh

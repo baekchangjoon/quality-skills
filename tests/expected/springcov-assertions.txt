@@ -1,0 +1,8 @@
+response 3 / 12 db 2 / 3 changed 3 / 5
+POST /api/orders OrderResponse id=presence sku=value quantity=none status=none
+  db changes {"Order": ["quantity", "sku", "status"]} verified {"Order": ["quantity", "status"]}
+GET /api/orders/{id} OrderResponse id=none sku=none quantity=value status=value
+PUT /api/orders/{id}/cancel OrderResponse id=none sku=none quantity=none status=none
+  db changes {"Order": ["status"]} verified {"Order": ["status"]}
+DELETE /api/orders/{id} - 
+  db changes {"Order": ["(deleted)"]} verified {}
