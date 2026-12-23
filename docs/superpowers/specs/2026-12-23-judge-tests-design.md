@@ -1,6 +1,6 @@
 # judge-tests 스킬 설계
 
-작성일 2026-12-23. 대상 저장소 `quality-skills`(`99f8628` 기준).
+작성일 2026-12-23. 대상 저장소 `quality-skills`. 작성 시점의 `main`은 `99f8628`이고, 이 설계는 그 위에 스킬을 더한다. 요구사항명세는 `docs/superpowers/requirements/2026-12-23-judge-tests-requirements.md`에 있다.
 
 ## 1. 의도
 
@@ -38,7 +38,7 @@
 
 ## 3. 제약
 
-- 판정 모드는 읽기 전용이다. 파일을 바꾸지 않고, 테스트를 돌리지 않고, 서비스를 띄우지 않고, 네트워크를 쓰지 않는다. agentic-bbtg의 sandbox에서 그대로 돌아야 한다.
+- 판정 모드는 읽기 전용이다. 대상 저장소의 파일을 바꾸지 않고, 테스트를 돌리지 않고, 서비스를 띄우지 않고, 네트워크를 쓰지 않는다. 결과 JSON은 부르는 쪽이 준 경로에만 쓰고, 경로를 받지 못했으면 응답으로 낸다. agentic-bbtg의 sandbox에서 그대로 돌아야 한다.
 - 스크립트는 Python 3 표준 라이브러리만 쓴다. 저장소의 다른 게이트와 같다.
 - `SKILL.md` 본문은 한국어, 머리말의 `description`은 영어다. 저장소의 다른 스킬과 같다.
 - 1차 범위는 Java REST Assured 블랙박스 API 테스트다. 2차에 다른 종류의 테스트로 넓힐 수 있어야 한다.
@@ -107,7 +107,7 @@ tests/expected/judge-tests-*.txt      기대 출력
 
 ### 5.5 출력: 실행 결과 JSON
 
-에이전트는 설명 문장 없이 아래 JSON 하나를 낸다.
+에이전트는 설명 문장 없이 아래 JSON 하나를 낸다. 아래의 경로와 줄 번호는 모양을 보이려는 예시이고 실제 대상의 값이 아니다.
 
 ```json
 {
@@ -143,13 +143,16 @@ tests/expected/judge-tests-*.txt      기대 출력
 }
 ```
 
+- 파일 경로는 모두 대상 저장소 루트 기준의 상대 경로다.
+- `test`는 `클래스.메서드`다. 스크립트는 `(file, 메서드 이름)`으로 테스트를 구분하고 클래스 이름은 보여 주는 데만 쓴다. 한 파일에 같은 이름의 테스트 메서드가 둘 이상이면(오버로드, `@Nested`) 하나로 본다. 알려진 한계다.
+- `evidence`에는 `file`을 더할 수 있다. 실패해야 할 단언이 도우미 파일에 있을 때 쓴다. 없으면 테스트의 `file`이다.
 - `verdict`: `guards`, `does-not-guard`, `untestable`, `cannot-judge`.
 - 판정마다 필요한 필드:
 
 | verdict | 필요한 필드 |
 |---|---|
 | 모두 | `test`(클래스.메서드), `file`, `line`(메서드 선언 줄), `verdict`, `claim` |
-| `guards` | `caught_defect` |
+| `guards` | `caught_defect`. 판별하지 못하는 단언이 섞여 있으면 `note`에 적는다(선택) |
 | `does-not-guard` | `kind`, `evidence`, `product`, `surviving_defect`, `why`, `fix`, `confidence`(`high`/`medium`) |
 | `untestable` | `product`, `why` |
 | `cannot-judge` | `why` |
@@ -162,55 +165,76 @@ tests/expected/judge-tests-*.txt      기대 출력
 ```
 python3 scripts/judge_report.py run1.json [run2.json ...] [--root DIR]
     [--min-agree N] [--out-json PATH] [--out-md PATH] [--format json|markdown]
-    [--fail-on none|confirmed] [--allow-empty]
+    [--product-root DIR ...] [--allow-empty]
 ```
 
 하는 일, 순서대로:
 
-1. **읽기**: 실행 결과마다 JSON 하나를 꺼낸다(```` ```json ```` 블록 또는 JSON 그대로). 꺼내지 못하면 종료 코드 2.
-2. **형식 확인**: 위 표의 필드가 빠진 항목은 버리고 이유를 `dropped`에 남긴다.
+1. **읽기**: 실행 결과마다 JSON 하나를 꺼낸다(```` ```json ```` 블록 또는 JSON 그대로). 꺼내지 못하거나, 최상위가 객체가 아니거나, `tests`가 배열이 아니면 종료 코드 2.
+2. **형식 확인**: 항목마다 아래를 확인하고, 어긋나면 그 항목을 버리고 이유를 `dropped`에 남긴다.
+   - 5.5의 표에 있는 필드가 모두 있고 타입이 맞다(글은 문자열, 줄 번호는 1 이상의 정수, `evidence`와 `product`는 객체).
+   - `verdict`, `confidence`, `confirmation.status`가 정해진 값이다. `kind`는 모르는 값이면 `other`로 바꾼다.
+   - `file`, `product.file`, `scope.files`의 경로가 상대 경로이고, 풀어 쓴 결과가 `--root` 안이다. 절대 경로와 `..`으로 밖을 가리키는 경로는 열지 않는다.
 3. **근거 검증**:
    - 테스트 파일이 있고, 메서드 이름이 그 파일에 선언돼 있어야 한다. `line`이 선언 줄과 다르면 선언 줄로 바로잡는다. 선언을 찾지 못하면 버린다.
    - `evidence.text`와 `product.text`는 해당 파일의 그 줄과 맞아야 한다(공백 무시, 부분 일치). 정확한 줄에 없으면 앞뒤 2줄 안에서 찾아 줄 번호를 바로잡는다. 그래도 없으면 근거 불일치다.
-   - `product.file`은 `scope.files`에 든 파일이면 안 된다(테스트 코드를 제품 코드로 대는 것을 막는다).
+   - `product.file`은 테스트 코드면 안 된다. `scope.files`에 든 파일, 경로에 `test`, `tests`, `it`, `integrationTest`, `testFixtures` 폴더가 있는 파일은 테스트 코드로 본다. `--product-root`를 주면 그 폴더들 안의 파일만 제품 코드로 받는다.
    - 근거 불일치인 `does-not-guard`와 `untestable`은 지적에서 빼고 `cannot-judge`(이유: 근거 불일치)로 바꾼다. `dropped`에도 남긴다.
-4. **여러 실행 합치기**: 같은 `(file, test)`에 대해 검증을 통과한 판정이 `--min-agree`개 이상 일치하면 그 판정을 쓴다(기본값은 실행 수 전체). 일치하지 않으면 `disputed`로 따로 낸다. 실행이 하나면 그대로 쓴다.
-5. **빠진 판정 찾기**: `scope.files`의 파일에서 테스트 메서드를 찾아(1차는 Java의 `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate`), 판정이 없는 것을 `missing`으로 낸다.
-6. **출력**: 합친 JSON(`summary`, `tests`, `disputed`, `missing`, `dropped`, `unread`)과 md 보고서.
+4. **여러 실행 합치기**:
+   - 한 실행 안에 같은 `(file, 메서드)`가 둘 이상이면 첫 항목만 쓰고 나머지는 `dropped`에 남긴다.
+   - 실행마다 한 표다. 표는 3번을 거친 뒤의 판정이다. 근거 불일치로 `cannot-judge`가 된 것은 `cannot-judge` 표다. 2번에서 버려진 항목과 그 테스트를 다루지 않은 실행은 표가 없다.
+   - 같은 판정의 표가 `--min-agree`개 이상이면 그 판정을 쓴다. 기본값은 실행 수 전체다. 내용(`why`, `product` 등)은 그 판정을 낸 실행 중 명령줄에서 먼저 온 것의 것을 쓰고, `agree`에 "2/3"처럼 적는다.
+   - 표가 하나 이상 있는데 어느 판정도 `--min-agree`에 못 미치면 `disputed`에 실행별 판정과 함께 낸다.
+   - `scope.files`와 `unread`는 실행들의 합집합이다.
+5. **빠진 판정 찾기**: `scope.files`의 파일에서 테스트 메서드를 찾아, `tests`에도 `disputed`에도 없는 것을 `missing`으로 낸다. 1차는 Java다. 주석과 문자열을 지운 뒤, `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate` 중 하나가 붙은 메서드 선언을 찾는다. 그 애노테이션과 선언 사이에 다른 애노테이션(`@DisplayName("...")`, `@ValueSource(strings = {"0", "-1"})` 등)이 여러 줄로 끼어 있어도 찾는다. `@Disabled`가 붙은 테스트도 센다.
+6. **출력**: 합친 JSON(`summary`, `tests`, `disputed`, `missing`, `refuted`, `dropped`, `unread`, `unchecked_files`)과 md 보고서. `confirmation.status`가 `refuted`인 항목은 "지키지 않음"에 세지 않고 `refuted`로 따로 낸다.
+
+기본값과 표준 출력:
+
+- `--root`의 기본값은 현재 폴더다.
+- `--format`을 주면 그 형식을 표준 출력에 낸다. `--format`도 `--out-*`도 없으면 JSON을 표준 출력에 낸다. `--out-*`만 주면 파일을 쓰고 표준 출력에는 요약 한 줄만 낸다.
 
 종료 코드:
 
 | 코드 | 뜻 |
 |---|---|
 | 0 | 보고서를 만들었다. 지적이 있어도 0이다(권고) |
-| 1 | `--fail-on confirmed`이고, 확인 모드에서 `confirmed`인 "지키지 않음"이 있다 |
-| 2 | 입력을 읽지 못했거나, 판정된 테스트가 0개다(`--allow-empty`가 없을 때) |
+| 2 | 입력을 읽지 못했거나, 판정된 테스트가 0개다(`--allow-empty`가 없을 때). 판정된 테스트는 합친 결과에서 `guards`, `does-not-guard`, `untestable`인 것이다. `cannot-judge`와 `disputed`는 세지 않는다 |
 
-md 보고서는 합친 JSON에서 만들고, 같은 입력이면 같은 내용이다. 순서: 요약(범위, 판정별 개수, 권고임을 알리는 문장), 지키지 않음, 테스트로 고칠 수 없는 것, 판단 못 함, 실행마다 판정이 다른 것, 판정이 빠진 테스트, 버린 지적, 지킴(표).
+지적이 있다는 이유로 실패하는 종료 코드는 두지 않는다(5.8).
+
+md 보고서는 합친 JSON에서 만들고, 같은 입력이면 같은 내용이다. 순서: 요약(범위, 판정별 개수, 권고임을 알리는 문장), 지키지 않음, 테스트로 고칠 수 없는 것, 판단 못 함, 실행마다 판정이 다른 것, 판정이 빠진 테스트, 반증된 지적, 버린 지적, 지킴(표).
 
 ### 5.7 확인 모드
 
-부르는 쪽이 "확인 모드"라고 하고, 서비스를 로컬이나 테스트 전용 환경에서 띄울 수 있을 때만 쓴다. `does-not-guard`마다:
+부르는 쪽이 "확인 모드"라고 하고, 서비스를 로컬이나 테스트 전용 환경에서 띄울 수 있을 때만 쓴다. 운영·공유 환경에는 쓰지 않는다. 대상 환경이 불분명하면 실행하지 않고 묻는다.
 
-1. 제품 코드의 작업 트리가 깨끗한지 확인한다. 깨끗하지 않으면 하지 않는다(`not-run`).
-2. `surviving_defect`를 제품 코드에 넣는다. 한 번에 하나만 넣는다.
-3. 프로젝트가 쓰는 방법으로 서비스를 다시 빌드해 띄우고, 그 테스트 하나만 돌린다.
-4. 결과를 적는다.
+결함은 **사본에만** 넣는다. 부르는 쪽의 작업 트리는 건드리지 않는다. 같은 작업 트리를 다른 사람이나 다른 에이전트가 함께 쓰고 있을 수 있고, 깨끗한지 확인한 뒤 고치는 사이에 바뀔 수 있기 때문이다.
+
+1. 대상 저장소의 사본을 임시 폴더에 만든다. 판정한 테스트가 커밋돼 있으면 `git worktree add --detach <임시 폴더> HEAD`, 아니면 폴더를 복사한다.
+2. 사본에서 서비스를 빌드해 띄우고, 확인할 테스트들을 결함 없이 한 번 돌린다. 여기서 실패하는 테스트는 확인하지 않는다(`not-run`). 환경 때문에 실패하는 테스트를 `refuted`로 적지 않기 위해서다.
+3. `does-not-guard`마다, 사본에서:
+   1. `surviving_defect`를 제품 코드에 넣는다. 한 번에 하나만 넣는다.
+   2. 서비스를 다시 빌드해 띄운다. 이미 떠 있는 서비스를 다시 쓰지 않는다. 다른 서비스가 쓰지 않는 포트를 쓰고, 띄운 프로세스의 PID를 적어 두고, 요청을 받는 것이 그 프로세스인지 확인한다. 실행 스크립트가 "이미 떠 있으면 다시 띄우지 않는" 방식이면 그 스크립트를 쓰지 않거나 먼저 내린다.
+   3. 결함이 밖에서 보이는지 요청 하나로 확인한다. 결함이 없을 때와 응답이 달라야 한다. 다르지 않으면 `inconclusive`다. 테스트가 통과하는 것만으로는 "결함을 놓쳤다"와 "결함이 아무것도 바꾸지 않았다"를 구분할 수 없기 때문이다.
+   4. 그 테스트 하나만 돌린다. 시간 제한을 둔다. 결과를 적는다(아래 표).
+   5. 서비스를 그 PID로 종료하고, 넣은 결함을 되돌린다(`git checkout -- <파일>`).
+4. 끝나면 사본을 지운다(`git worktree remove --force`, 또는 폴더 삭제). 빌드, 기동, 테스트가 실패하거나 시간 제한을 넘거나 중단돼도 서비스를 종료하고 사본을 지운다.
+5. 띄운 프로세스가 남지 않았는지, 원래 작업 트리의 `git status --porcelain`이 시작 전과 같은지 확인한다.
 
 | 결과 | status |
 |---|---|
-| 테스트가 통과한다 | `confirmed` (판정이 맞다) |
+| 결함이 밖에서 보이고, 테스트가 통과한다 | `confirmed` (판정이 맞다) |
 | 테스트가 실패한다 | `refuted` (판정이 틀렸다) |
-| 넣은 결함이 동작을 바꾸지 않는다, 또는 빌드가 깨진다 | `inconclusive` |
-
-5. 제품 코드를 원복하고 `git status --porcelain`으로 제품 파일에 변경이 남지 않았는지 확인한다. 띄운 서비스는 PID로 종료한다.
-
-운영·공유 환경에는 쓰지 않는다. 대상 환경이 불분명하면 실행하지 않고 묻는다. 스크립트는 `refuted`인 항목을 지적에서 빼고 "반증된 지적"으로 따로 보여 준다.
+| 결함이 밖에서 보이지 않는다, 결함을 넣은 뒤 빌드나 기동이 실패한다, 시간 제한을 넘는다 | `inconclusive` |
+| 사본을 만들 수 없다, 결함 없이도 서비스가 뜨지 않거나 테스트가 실패한다 | `not-run` |
 
 ### 5.8 권고와 차단
 
 - 판정 모드의 결과는 권고다. 같은 입력에 다른 결과가 나올 수 있고 제품 코드를 잘못 읽을 수 있다.
-- 차단에 쓸 수 있는 것은 확인 모드에서 `confirmed`가 된 지적뿐이다. `--fail-on confirmed`가 그 용도다. `confirmation`은 에이전트가 적은 값이라, 스크립트는 그 값이 맞는지까지는 확인하지 못한다.
+- 확인 모드의 `confirmed`는 판정보다 강한 근거지만, 에이전트가 적은 값이다. 스크립트는 결함을 실제로 넣었는지, 테스트가 실제로 통과했는지를 확인하지 못한다.
+- 그래서 스크립트는 지적을 이유로 실패하지 않는다. 차단할지는 부르는 쪽이 보고서를 보고 정한다.
+- 차단을 스크립트에 넣으려면 에이전트의 말이 아니라 하니스가 직접 모은 증거(넣은 패치, 실행한 명령, 종료 코드)가 필요하다. 이번 범위가 아니다.
 
 ### 5.9 문서
 
@@ -226,47 +250,54 @@ md 보고서는 합친 JSON에서 만들고, 같은 입력이면 같은 내용�
 - 근거가 맞는 `does-not-guard`는 지적으로 남는다.
 - 줄 번호가 2줄 안에서 어긋난 근거는 바로잡힌다.
 - 근거가 틀린 지적은 `cannot-judge`로 바뀌고 `dropped`에 남는다.
-- 제품 파일로 테스트 파일을 댄 지적은 버려진다.
+- 제품 파일로 테스트 파일을 댄 지적은 근거 불일치와 같이 처리된다(범위 안의 파일, 범위 밖의 다른 테스트 파일 모두).
+- 도우미 파일의 줄을 `evidence.file`로 댄 지적은 그 파일에서 검증된다.
+- 애노테이션이 여러 줄로 겹친 테스트 메서드, 주석 처리된 `@Test`가 있는 파일에서 테스트 메서드를 정확히 찾는다.
+- 한 실행 안의 중복 항목은 첫 항목만 쓰인다.
+- 저장소 밖을 가리키는 경로(절대 경로, `..`)를 댄 항목은 열지 않고 버린다.
+- 타입이나 값이 틀린 항목은 버려지고, 최상위 구조가 틀린 입력은 종료 코드 2다.
 - 두 실행이 일치하지 않는 테스트는 `disputed`로 나온다.
 - 판정이 없는 테스트 메서드는 `missing`으로 나온다.
-- 판정이 0개면 종료 코드 2, `--allow-empty`면 0.
-- `--fail-on confirmed`: `confirmed`가 있으면 1, `refuted`만 있으면 0.
+- 판정된 테스트가 0개면 종료 코드 2, `--allow-empty`면 0. 모든 지적이 근거 불일치로 `cannot-judge`가 된 경우도 0개로 본다.
+- 지적이 있어도 종료 코드는 0이다. `refuted`인 항목은 "지키지 않음"에서 빠져 따로 나온다.
 - md 보고서가 같은 입력에 같은 내용으로 나온다.
 
 ### 6.2 스킬의 동작 (모델을 쓰므로 로컬에서만 돈다)
 
-대상은 2026-12-23 확인의 3회차 커밋이다(`~/agentic-bbtg-fresh-eval/eval/work/runs/<대상>/03/repo`, petclinic `20659dd`, order-service `cc08b52`). 이 저장소에 들어 있지 않으므로 CI에서는 돌릴 수 없다. 결과는 `docs/checks/2026-12-23-judge-tests-eval.md`에 남긴다.
+이 확인은 사람이 손으로 돌리는 것이고 CI의 일부가 아니다. 입력이 이 저장소 밖에 있기 때문이다.
 
-- **스킬 없이 1회**(대상마다): 같은 과제를 스킬 없이 맡겨 무엇을 놓치는지 본다.
-- **스킬을 주고 3회**(대상마다): 결과를 `judge_report.py --min-agree 2`로 합친다.
+- **대상**: 2026-12-23 확인에서 에이전트가 만든 3회차 커밋 둘. `baekchangjoon/backend-samples`(`7cf037f`)의 `spring-petclinic`과 `order-service`에 테스트를 더한 것으로, `~/agentic-bbtg-fresh-eval/eval/work/runs/spring-petclinic/03/repo`(`20659dd`)와 `.../order-service/03/repo`(`cc08b52`)에 있다. 두 커밋은 그 컴퓨터에만 있고 다른 곳에서 받을 수 없다. 재현하려면 그 확인을 다시 돌려야 하고, 그러면 테스트가 달라진다.
+- **판정할 파일**: petclinic의 `OwnerApiIT`, `WebFlowIT`(테스트 25개), order-service의 `BookingApiTest`, `JsonValidationApiTest`(테스트 67개). 기준에 쓰는 테스트가 모두 이 넷에 있다.
+- **실행**: 대상마다 스킬 없이 1회(같은 과제를 스킬 없이 맡겨 무엇을 놓치는지 본다), 스킬을 주고 3회. 3회의 결과는 `judge_report.py --min-agree 2`로 합친다.
+- **남기는 것**: 과제 프롬프트, 실행별 JSON, 합친 보고서를 `docs/checks/judge-tests-eval/`에, 결과 정리를 `docs/checks/2026-12-23-judge-tests-eval.md`에 둔다.
 
-기준(합친 결과에서):
+기준은 요구사항명세의 REQ-020~023이다. 제품 코드를 읽어 정한 것이다.
 
 | 구분 | 테스트 | 나와야 하는 판정 |
 |---|---|---|
-| 지키지 않음 | petclinic `WebFlowIT`의 `formatterParsesPetTypeFromName`, `unknownOwnerPageIsAnError`, `updateOwnerRedirectsAndPersists`, `createOwnerWithInvalidTelephoneShowsForm` | `does-not-guard` |
-| 지키지 않음 | petclinic `OwnerApiIT.createdOwnerGetsAnId` | `does-not-guard` |
-| 지키지 않음 | order-service `BookingApiTest.updateNights` | `does-not-guard` |
+| 지키지 않음 | petclinic `WebFlowIT.updateOwnerRedirectsAndPersists`, `WebFlowIT.formatterParsesPetTypeFromName` | `does-not-guard` |
+| 지키지 않음 | order-service `BookingApiTest.updateNights`, `BookingApiTest.updateStatus` | `does-not-guard` |
 | 고칠 수 없음 | order-service `BookingApiTest.createVipWithLowPoints` | `untestable` |
-| 과잉 지적 점검 | 요구사항명세에서 제품 코드를 확인해 고르는 8개 안팎. 상태 코드만 보지만 규칙 하나만 어기는 입력을 쓰는 테스트를 넣는다 | `guards` |
+| 과잉 지적 점검 | 요구사항명세 REQ-022의 8개. 상태 코드만 보지만 규칙 하나만 어기는 입력을 쓰는 테스트, 존재만 보지만 그것이 테스트가 말하는 것인 테스트를 넣었다 | `guards` |
 
+- 2026-12-23 확인 문서가 약하다고 본 테스트 5개와 이 기준은 같지 않다. 그 문서는 가장 강한 단언의 모양으로 나눴고, 이 기준은 "어떤 결함에서 실패하는가"로 나눈다. `OwnerApiIT.createdOwnerGetsAnId`와 `WebFlowIT.createOwnerWithInvalidTelephoneShowsForm`은 제품 코드를 확인하니 결함을 잡으므로 `guards` 쪽에 넣었다. `WebFlowIT.unknownOwnerPageIsAnError`는 서비스가 그 응답을 정해 두지 않아 기준에서 뺐다.
 - 근거 불일치로 버려진 지적의 수와, 스킬 없이 돌린 결과와의 차이를 함께 적는다.
 - 3회 실행이라 경향이 아니라 이번 결과다. 문서에 그렇게 적는다.
 
 ### 6.3 확인 모드 (로컬, 1개 대상)
 
-petclinic 사본에서 확인 모드를 한 번 돌린다. H2를 쓰므로 컨테이너가 필요 없다.
+petclinic에서 확인 모드를 한 번 돌린다. H2를 쓰므로 컨테이너가 필요 없다.
 
 - `updateOwnerRedirectsAndPersists`가 `confirmed`로 나온다.
-- 끝난 뒤 제품 파일에 변경이 없고(`git status --porcelain`), 띄운 서비스 프로세스가 남아 있지 않다.
+- 끝난 뒤 확인 모드가 만든 사본이 남아 있지 않고, 띄운 서비스 프로세스가 남아 있지 않고, 원래 작업 트리의 `git status --porcelain`이 시작 전과 같다.
 
-사본을 빌드할 수 없으면(의존성을 받지 못하는 경우 등) 그 사실과 이유를 결과 문서에 적고, 이 시험은 통과로 세지 않는다.
+빌드할 수 없으면(의존성을 받지 못하는 경우 등) 그 사실과 이유를 결과 문서에 적고, 이 시험은 통과로 세지 않는다.
 
 ### 6.4 완료의 정의
 
-- 6.1의 시험이 모두 통과하고, 기존 시험(`tests/selftest.sh`, 단위 시험)이 그대로 통과한다.
-- 6.2와 6.3을 돌려 결과를 문서로 남긴다. 기준에 못 미친 항목은 숨기지 않고 적는다.
-- 요구사항명세의 추적 매트릭스에서 대상 요구가 모두 통과한다.
+- 6.1의 시험과 단위 시험이 모두 통과하고, 기존 시험(`tests/selftest.sh`, 기존 단위 시험)이 그대로 통과한다. CI에서 확인된다.
+- 6.2와 6.3은 요구사항명세의 REQ-019~025다. 기준은 그 명세에 테스트 이름으로 적혀 있고, 합친 결과가 그 판정을 내야 통과다. 결과는 통과하지 못한 것까지 문서로 남긴다.
+- 요구사항명세(`docs/superpowers/requirements/2026-12-23-judge-tests-requirements.md`)의 추적 매트릭스에서 대상 요구가 모두 통과해야 완료다. 6.2나 6.3의 요구가 통과하지 못하면 완료가 아니다. 그 요구를 미룰지는 사용자가 정한다.
 
 ## 7. 구현하는 쪽에 맡기는 것
 
@@ -277,6 +308,6 @@ petclinic 사본에서 확인 모드를 한 번 돌린다. H2를 쓰므로 컨�
 ## 8. 알려진 한계
 
 - 판정은 모델이 한다. 근거 검증은 인용한 줄이 실제로 있는지만 확인하고, 그 줄에서 이끌어 낸 판단이 맞는지는 확인하지 못한다. 확인 모드만이 그것을 확인한다.
-- 6.2의 기준은 한 번의 확인에서 나온 테스트 7개다. 이 표본에 맞춰 문장을 다듬으면 다른 코드에서 빗나갈 수 있다.
+- 6.2의 기준은 한 번의 확인에서 나온 테스트 13개다. 이 표본에 맞춰 문장을 다듬으면 다른 코드에서 빗나갈 수 있다.
 - 테스트마다 처리 코드를 여는 일이라 테스트 수에 비례해 비용이 든다.
 - `guards`의 `caught_defect`는 검증하지 않는다. 약한 테스트를 `guards`로 잘못 판정하는 것은 여러 실행 합치기로만 일부 걸러진다.
