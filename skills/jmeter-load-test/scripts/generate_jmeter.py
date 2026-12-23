@@ -6,6 +6,7 @@ Usage:
     python generate_jmeter.py                        # Interactive mode
     python generate_jmeter.py --config config.json   # Config file mode
     python generate_jmeter.py --output ./my-tests    # Custom output directory
+    python generate_jmeter.py --config config.json --no-validate   # Skip the Taurus (bzt) dry run
 """
 
 import argparse
@@ -313,6 +314,7 @@ def main():
     parser = argparse.ArgumentParser(description="JMeter Load Test Script Generator for AWS DLT")
     parser.add_argument("--config", "-c", help="JSON 설정 파일 경로")
     parser.add_argument("--output", "-o", default="./output", help="출력 디렉토리")
+    parser.add_argument("--no-validate", action="store_true", help="Taurus(bzt) 검증을 건너뜀 (검증은 Base URL로 실제 요청을 보냄)")
     args = parser.parse_args()
 
     output_dir = Path(args.output)
@@ -362,7 +364,10 @@ def main():
     print("\n  스크립트 생성 중...")
     script_content = generate_script(config)
     zip_path, script_path = create_package(config, script_content, output_dir)
-    validate_with_taurus(script_path)
+    if args.no_validate:
+        print("\n  ※ --no-validate: Taurus 검증을 건너뜁니다.")
+    else:
+        validate_with_taurus(script_path)
 
     print("\n" + "=" * 60)
     print("  완료 요약")

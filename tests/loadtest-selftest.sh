@@ -3,7 +3,8 @@
 # Runs each generator out of process with its assets/example-config.json and with a minimal
 # config, then checks the script and ZIP it wrote (tests/loadtest_cases.py).
 # Needs Python 3.9+ with Jinja2. Does not need k6, Locust, JMeter or Taurus, and sends no request:
-# the checks are syntax and content checks on the generated files.
+# the generators run with --no-validate (or with a stand-in bzt that only records its arguments),
+# and the checks are syntax and content checks on the generated files.
 # Usage: bash tests/loadtest-selftest.sh        (PYTHON=/path/to/python to pick the interpreter)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
