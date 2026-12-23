@@ -323,17 +323,17 @@
 | REQ-016 | 표준 라이브러리 | `tests/test_judge_report.py` `test_req_016_stdlib_only` | unit | 🟢 green |
 | REQ-017 | 스킬 폴더 형식 | `tests/test_judge_skill_files.py` `test_req_017_skill_folder` | unit | 🟢 green |
 | REQ-018 | README와 CI | `tests/test_judge_skill_files.py` `test_req_018_readme_and_ci` | unit | 🟢 green |
-| REQ-019 | 읽기 전용 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-019` | local eval | 🔴 planned |
-| REQ-020 | 지키지 않음 찾기 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-020` | local eval | 🔴 planned |
-| REQ-021 | 고칠 수 없음 구분 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-021` | local eval | 🔴 planned |
-| REQ-022 | 과잉 지적 없음 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-022` | local eval | 🔴 planned |
-| REQ-023 | 빠짐없는 판정 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-023` | local eval | 🔴 planned |
-| REQ-024 | 확인 모드 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-024` | local eval | 🔴 planned |
-| REQ-025 | 프로필 없음 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-025` | local eval | 🔴 planned |
+| REQ-019 | 읽기 전용 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-019` | local eval | 🟢 green |
+| REQ-020 | 지키지 않음 찾기 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-020` | local eval | 🟢 green |
+| REQ-021 | 고칠 수 없음 구분 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-021` | local eval | 🟢 green |
+| REQ-022 | 과잉 지적 없음 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-022` | local eval | 🟢 green |
+| REQ-023 | 빠짐없는 판정 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-023` | local eval | 🟢 green |
+| REQ-024 | 확인 모드 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-024` | local eval | 🟢 green |
+| REQ-025 | 프로필 없음 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-025` | local eval | 🟢 green |
 | REQ-026 | 저장소 밖 경로 | `tests/judge-selftest.sh` `REQ-026 path-outside-root`, `REQ-026 evidence-file-outside`, `REQ-026 symlink-outside`, `REQ-026 scope-outside`; `tests/test_judge_report.py` `test_req_026_never_opens_outside_root` | E2E + unit | 🟢 green |
 | REQ-027 | 도우미 파일 근거 | `tests/judge-selftest.sh` `REQ-027 evidence-file`, `REQ-027 evidence-file-missing` | E2E | 🟢 green |
 
-Coverage: 20/27 green (74%) — target 100% (대상: Must 25 + 미연기 Should 2)
+Coverage: 27/27 green (100%) — target 100% (대상: Must 25 + 미연기 Should 2)
 
 ## 기준표에 넣지 않은 테스트
 

@@ -1,0 +1,667 @@
+{
+  "skill": "judge-tests",
+  "mode": "judge",
+  "profile": "restassured-blackbox",
+  "scope": {
+    "files": [
+      "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java"
+    ]
+  },
+  "summary": {
+    "runs": 3,
+    "min_agree": 2,
+    "guards": 64,
+    "does-not-guard": 2,
+    "untestable": 1,
+    "cannot-judge": 0,
+    "refuted": 0,
+    "disputed": 0,
+    "missing": 0,
+    "dropped": 0
+  },
+  "tests": [
+    {
+      "test": "BookingApiTest.createWithoutPoints",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 83,
+      "verdict": "guards",
+      "claim": "포인트 없이 예약을 만들면 201과 PENDING, 포인트 0",
+      "caught_defect": "기본 포인트를 0이 아닌 값으로 바꾸거나 초기 상태를 바꾸면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createWithMatchingPoints",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 97,
+      "verdict": "guards",
+      "claim": "포인트가 nights*600+7이면 예약이 만들어진다",
+      "caught_defect": "포인트 계산식의 상수를 바꾸면 422가 되어 실패한다",
+      "note": "저장 여부(id, 재조회)는 확인하지 않는다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createWithMismatchedPoints",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 105,
+      "verdict": "guards",
+      "claim": "포인트가 nights*600+7이 아니면 422",
+      "caught_defect": "포인트 일치 규칙을 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createWithoutNights",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 111,
+      "verdict": "guards",
+      "claim": "nights가 없으면 422",
+      "caught_defect": "nights 검증을 지우면 NPE로 500이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createWithZeroNights",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 117,
+      "verdict": "guards",
+      "claim": "nights가 0이면 422",
+      "caught_defect": "하한 검증을 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createWithTooManyNights",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 123,
+      "verdict": "guards",
+      "claim": "nights가 31이면 422",
+      "caught_defect": "상한 검증을 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createWithBoundaryNights",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 129,
+      "verdict": "guards",
+      "claim": "nights 경계값 1과 30은 허용된다",
+      "caught_defect": "경계를 < 2 또는 > 29로 바꾸면 422가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createWithoutTier",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 136,
+      "verdict": "guards",
+      "claim": "tier가 없으면 422",
+      "caught_defect": "tier 검증을 지우면 저장 단계 오류(500)가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createVipWithLowPoints",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 142,
+      "verdict": "untestable",
+      "claim": "VIP는 포인트가 500 미만이면 422",
+      "product": {
+        "file": "src/main/java/io/graphrag/sample/orders/BookingController.java",
+        "line": 52,
+        "text": "req.tier() == BookingTier.VIP && req.loyaltyPoints() != null && req.loyaltyPoints() < 500"
+      },
+      "why": "포인트가 있고 500 미만이면서 nights*600+7과 같으려면 nights가 1 미만이어야 하므로, 이 규칙을 어기는 입력은 항상 포인트 일치 규칙이나 nights 규칙에도 걸려 422가 난다. 응답에 사유가 나오지 않아 밖에서 구분할 수 없다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createVipWithEnoughPoints",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 148,
+      "verdict": "guards",
+      "claim": "VIP가 포인트 규칙을 만족하면 201",
+      "caught_defect": "VIP 최소 포인트 500을 607보다 크게 바꾸면 422가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createWithInvalidEmail",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 156,
+      "verdict": "guards",
+      "claim": "이메일 형식이 틀리면 422",
+      "caught_defect": "이메일 검증을 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createWithoutCheckInDate",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 162,
+      "verdict": "guards",
+      "claim": "체크인 날짜가 없으면 422",
+      "caught_defect": "날짜 검증을 지우면 500이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.createWithTodayCheckIn",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 168,
+      "verdict": "guards",
+      "claim": "체크인 날짜가 오늘이면 422",
+      "caught_defect": "오늘 날짜를 허용하도록 바꾸면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.getCreatedBooking",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 174,
+      "verdict": "guards",
+      "claim": "생성한 예약을 id로 조회할 수 있다",
+      "caught_defect": "저장을 빼거나 조회가 다른 값을 돌려주면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.getWithNonPositiveId",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 187,
+      "verdict": "guards",
+      "claim": "id가 0이면 조회는 400",
+      "caught_defect": "id 검증을 지우면 404가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.getUnknown",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 193,
+      "verdict": "guards",
+      "claim": "없는 예약 조회는 404",
+      "caught_defect": "404 대신 다른 상태를 내면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.getStaleBooking",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 199,
+      "verdict": "guards",
+      "claim": "includeStale=false이면 지난 체크인 예약은 404, 기본값이면 200",
+      "caught_defect": "stale 조건을 지우거나 기본값을 false로 바꾸면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.getFreshBookingWithoutStale",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 209,
+      "verdict": "guards",
+      "claim": "includeStale=false여도 미래 체크인 예약은 200",
+      "caught_defect": "날짜 비교를 빼고 includeStale=false면 모두 404로 바꾸면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.updateNights",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 218,
+      "verdict": "does-not-guard",
+      "kind": "write-not-read-back",
+      "claim": "nights를 수정하면 반영된다",
+      "evidence": {
+        "line": 222,
+        "text": ".then().statusCode(200).body(\"nights\", equalTo(5));"
+      },
+      "product": {
+        "file": "src/main/java/io/graphrag/sample/orders/BookingController.java",
+        "line": 104,
+        "text": "return toResponse(bookings.save(b));"
+      },
+      "surviving_defect": "save 호출을 빼고 return toResponse(b); 로 바꾼다",
+      "why": "응답의 nights은(는) 메모리의 객체에 이미 설정된 값이고, 수정 뒤에 다시 읽지 않는다. update에는 @Transactional이 없어 save가 없으면 저장되지 않는다",
+      "fix": "수정 뒤 GET /api/bookings/{id}로 nights 값을 확인한다",
+      "confidence": "high",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.updateStatus",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 227,
+      "verdict": "does-not-guard",
+      "kind": "write-not-read-back",
+      "claim": "status만 수정하면 반영된다",
+      "evidence": {
+        "line": 231,
+        "text": ".then().statusCode(200).body(\"status\", equalTo(\"CONFIRMED\")).body(\"nights\", equalTo(2));"
+      },
+      "product": {
+        "file": "src/main/java/io/graphrag/sample/orders/BookingController.java",
+        "line": 104,
+        "text": "return toResponse(bookings.save(b));"
+      },
+      "surviving_defect": "save 호출을 빼고 return toResponse(b); 로 바꾼다",
+      "why": "응답의 status은(는) 메모리의 객체에 이미 설정된 값이고, 수정 뒤에 다시 읽지 않는다. update에는 @Transactional이 없어 save가 없으면 저장되지 않는다",
+      "fix": "수정 뒤 GET /api/bookings/{id}로 status 값을 확인한다",
+      "confidence": "high",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.updateInvalidNights",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 236,
+      "verdict": "guards",
+      "claim": "수정할 nights가 범위를 벗어나면 422",
+      "caught_defect": "수정의 nights 범위 검증을 지우면 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.updateWithEmptyBody",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 245,
+      "verdict": "guards",
+      "claim": "수정 요청에 nights도 status도 없으면 400",
+      "caught_defect": "빈 요청 검증을 지우면 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.updateNonPositiveId",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 253,
+      "verdict": "guards",
+      "claim": "id가 0이면 수정은 400",
+      "caught_defect": "id 검증을 지우면 404가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.updateUnknown",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 259,
+      "verdict": "guards",
+      "claim": "없는 예약 수정은 404",
+      "caught_defect": "404 대신 다른 상태를 내면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.deleteWithoutConfirm",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 265,
+      "verdict": "guards",
+      "claim": "confirm 없이 삭제하면 400",
+      "caught_defect": "confirm 검증을 지우면 204가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.deleteNonPositiveId",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 273,
+      "verdict": "guards",
+      "claim": "id가 0이면 삭제는 400",
+      "caught_defect": "id 검증을 지우면 404가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.deleteUnknown",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 279,
+      "verdict": "guards",
+      "claim": "없는 예약 삭제는 404",
+      "caught_defect": "404 대신 다른 상태를 내면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.deleteConfirmed",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 286,
+      "verdict": "guards",
+      "claim": "CONFIRMED 예약은 삭제할 수 없어 409",
+      "caught_defect": "상태 검증을 지우면 204가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.deleteAllowedStatuses",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 295,
+      "verdict": "guards",
+      "claim": "PENDING과 CANCELLED 예약은 삭제되어 204, 이후 조회는 404",
+      "caught_defect": "delete 호출을 지우면 PENDING 예약 재조회가 200이 되어 실패한다",
+      "note": "CANCELLED 예약은 삭제 뒤 재조회하지 않는다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.premiumEligible",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 308,
+      "verdict": "guards",
+      "claim": "CONFIRMED VIP 예약만 premium-eligible이다",
+      "caught_defect": "상태 또는 등급 조건을 지우면 404 기대 요청이 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.premiumEligibleUnknown",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 321,
+      "verdict": "guards",
+      "claim": "없는 예약의 premium-eligible은 404",
+      "caught_defect": "404 대신 다른 상태를 내면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.eligibility",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 327,
+      "verdict": "guards",
+      "claim": "eligibility는 nights가 minNights 이상일 때만 200",
+      "caught_defect": ">=를 >로 바꾸거나 조건을 지우면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.eligibilityInvalidAndUnknown",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 338,
+      "verdict": "guards",
+      "claim": "eligibility: id가 0이면 400, 없는 예약이면 404",
+      "caught_defect": "id 검증을 지우면 404가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.advanceByStatus",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 347,
+      "verdict": "guards",
+      "claim": "advance: PENDING 200, CONFIRMED 409, CANCELLED 410",
+      "caught_defect": "상태별 분기의 응답 코드를 바꾸면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "BookingApiTest.advanceInvalidAndUnknown",
+      "file": "src/test/java/io/graphrag/sample/orders/api/BookingApiTest.java",
+      "line": 359,
+      "verdict": "guards",
+      "claim": "advance: id가 0이면 400, 없는 예약이면 404",
+      "caught_defect": "id 검증을 지우면 404가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.signupValid",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 19,
+      "verdict": "guards",
+      "claim": "유효한 가입 요청은 201",
+      "caught_defect": "응답 필드를 다른 값으로 채우면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.signupBlankName",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 29,
+      "verdict": "guards",
+      "claim": "이름이 비면 400",
+      "caught_defect": "@NotBlank를 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.signupBadEmail",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 36,
+      "verdict": "guards",
+      "claim": "이메일 형식이 틀리면 400",
+      "caught_defect": "@Email을 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.signupUnderage",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 43,
+      "verdict": "guards",
+      "claim": "18세 미만이면 400",
+      "caught_defect": "@Min(18)을 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.signupShortPassword",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 50,
+      "verdict": "guards",
+      "claim": "비밀번호가 8자 미만이면 400",
+      "caught_defect": "@Size(min = 8)을 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.couponGold",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 59,
+      "verdict": "guards",
+      "claim": "GOLD 접두 코드는 gold-tier",
+      "caught_defect": "GOLD 분기를 지우면 본문이 standard가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.couponStandard",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 66,
+      "verdict": "guards",
+      "claim": "그 외 코드는 standard",
+      "caught_defect": "기본 반환 문자열을 바꾸면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.couponBadCode",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 73,
+      "verdict": "guards",
+      "claim": "코드 형식이 틀리면 400",
+      "caught_defect": "@Pattern을 지우면 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.couponBadQuantity",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 79,
+      "verdict": "guards",
+      "claim": "수량이 1 미만이면 400",
+      "caught_defect": "@Min(1)을 지우면 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.pricingInRange",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 87,
+      "verdict": "guards",
+      "claim": "합산값이 99.5~100.5이면 201",
+      "caught_defect": "계산식 계수를 바꾸면 422가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.pricingLowerBoundary",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 94,
+      "verdict": "guards",
+      "claim": "하한 99.5는 허용",
+      "caught_defect": "< 를 <= 로 바꾸면 422가 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.pricingTooLow",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 100,
+      "verdict": "guards",
+      "claim": "하한 미만이면 422",
+      "caught_defect": "하한 검증을 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.pricingTooHigh",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 106,
+      "verdict": "guards",
+      "claim": "상한 초과면 422",
+      "caught_defect": "상한 검증을 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.deepValid",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 114,
+      "verdict": "guards",
+      "claim": "중첩 본문이 유효하면 ok:값",
+      "caught_defect": "반환 문자열에서 값을 빼면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.deepMissingValue",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 121,
+      "verdict": "guards",
+      "claim": "값이 비었거나 구조가 없으면 400",
+      "caught_defect": "isBlank 검사를 지우면 200, 구조 검사를 지우면 500이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.deepNegativeCount",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 129,
+      "verdict": "guards",
+      "claim": "count가 음수면 422",
+      "caught_defect": "count 검증을 지우면 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.invoiceValid",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 137,
+      "verdict": "guards",
+      "claim": "합계가 맞으면 201과 항목 수",
+      "caught_defect": "항목 수 대신 다른 값을 돌려주면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.invoiceNoItems",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 144,
+      "verdict": "guards",
+      "claim": "항목이 없으면 422",
+      "caught_defect": "빈 항목 검증을 지우면 201 또는 500이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.invoiceNonPositiveAmount",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 151,
+      "verdict": "guards",
+      "claim": "금액이 0 이하인 항목이 있으면 422",
+      "caught_defect": "금액 검증을 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.invoiceSumMismatch",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 157,
+      "verdict": "guards",
+      "claim": "합계가 total과 다르면 422",
+      "caught_defect": "합계 검증을 지우면 201이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.quotasValid",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 165,
+      "verdict": "guards",
+      "claim": "허용 지역과 0 이상 값이면 개수를 돌려준다",
+      "caught_defect": "반환 개수를 바꾸면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.quotasEmpty",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 171,
+      "verdict": "guards",
+      "claim": "비었으면 422",
+      "caught_defect": "빈 값 검증을 지우면 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.quotasUnknownRegion",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 177,
+      "verdict": "guards",
+      "claim": "허용되지 않은 지역이면 422",
+      "caught_defect": "지역 검증을 지우면 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.quotasBadValue",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 183,
+      "verdict": "guards",
+      "claim": "값이 음수거나 null이면 422",
+      "caught_defect": "값 검증을 지우면 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.prefs",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 192,
+      "verdict": "guards",
+      "claim": "항목 수를 돌려주고 비면 400",
+      "caught_defect": "빈 값 검증을 지우면 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.tags",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 199,
+      "verdict": "guards",
+      "claim": "개수를 돌려주고 비면 400, 빈 태그가 있으면 422",
+      "caught_defect": "빈 목록 또는 빈 태그 검증을 지우면 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.profilesMap",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 208,
+      "verdict": "guards",
+      "claim": "비면 400, 이름이 비면 422, 유효하면 200",
+      "caught_defect": "빈 값 검증이나 이름 검증을 지우면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.shipValid",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 218,
+      "verdict": "guards",
+      "claim": "도시가 있으면 shipped:도시",
+      "caught_defect": "반환 문자열에서 도시를 빼면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.shipMissingCity",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 225,
+      "verdict": "guards",
+      "claim": "주소나 도시가 없거나 비면 400",
+      "caught_defect": "isBlank 검사를 지우면 200이 되어 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.promoDefault",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 235,
+      "verdict": "guards",
+      "claim": "아무 값이 없으면 base:normal",
+      "caught_defect": "기본 prefix나 suffix를 바꾸면 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.promoScores",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 241,
+      "verdict": "guards",
+      "claim": "score 7은 lucky, 42는 answer, 99는 jackpot",
+      "caught_defect": "점수 분기를 지우면 결과 문자열이 달라 실패한다",
+      "agree": "3/3"
+    },
+    {
+      "test": "JsonValidationApiTest.promoModifiers",
+      "file": "src/test/java/io/graphrag/sample/orders/api/JsonValidationApiTest.java",
+      "line": 249,
+      "verdict": "guards",
+      "claim": "tier, bonus, code 길이 조건이 결과에 붙는다",
+      "caught_defect": "각 접두/접미 분기를 지우면 결과 문자열이 달라 실패한다",
+      "agree": "3/3"
+    }
+  ],
+  "refuted": [],
+  "disputed": [],
+  "missing": [],
+  "dropped": [],
+  "unread": [],
+  "unchecked_files": []
+}
