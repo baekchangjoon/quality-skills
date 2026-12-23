@@ -52,7 +52,7 @@ class Generated:
         self.work = tempfile.mkdtemp(prefix="loadtest-selftest-")
         config_path = os.path.join(self.work, "config.json")
         with open(config_path, "w", encoding="utf-8") as handle:
-            json.dump(config, handle, ensure_ascii=False)
+            json.dump(config, handle)  # ASCII with escapes, so any string can be written
         self.out = os.path.join(self.work, "out")
         generator = os.path.join(skill_dir(engine), "scripts", "generate_" + engine + ".py")
         # --no-validate: without it the generator starts Taurus, if installed, against base_url.
@@ -246,6 +246,16 @@ class GeneratorCase(unittest.TestCase):
             ({"business_flow": [dict(step, endpoint=["/x"])]}, "business_flow[1].endpoint"),
             ({"business_flow": [dict(step, extract="id")]}, "business_flow[1].extract"),
             ({"business_flow": [dict(step, extract={"var": ["id"], "path": "id"})]}, "business_flow[1].extract"),
+            ({"business_flow": [dict(step, extract={"var": "id", "path": ["+evil()+"]})]}, "business_flow[1].extract"),
+            # wrong types that used to end in a traceback instead of a message
+            ({"test_name": True}, "test_name"),
+            ({"base_url": 5}, "base_url"),
+            ({"use_test_data": True, "csv_columns": 5}, "csv_columns"),
+            ({"business_flow": [dict(step, name=None)]}, "business_flow[1].name"),
+            ({"business_flow": [dict(step, name=7)]}, "business_flow[1].name"),
+            ({"business_flow": [dict(step, endpoint=7)]}, "business_flow[1].endpoint"),
+            ({self.number_key: 10 ** 400}, self.number_key),
+            ({"business_flow": [dict(step, name="lone \ud800 surrogate")]}, "business_flow[1].name"),
             ({"cleanup_enabled": True, "cleanup_steps": [dict(step, endpoint={"a": "b"})]}, "cleanup_steps[1].endpoint"),
         ]
         for extra, named in cases:
@@ -255,6 +265,25 @@ class GeneratorCase(unittest.TestCase):
                 self.assertIn(named, run.run.stderr)
                 self.assertNotIn("Traceback", run.run.stderr)
                 self.assertEqual(os.listdir(run.out) if os.path.isdir(run.out) else [], [])
+
+    def test_null_where_an_object_or_list_belongs_means_empty(self):
+        """null is what a config writer puts for "none": same result as leaving the key out."""
+        bare = self.generate(dict(BARE, generated_at="2026-01-01 00:00:00"))
+        self.assert_generated(bare)
+        nulls = dict(BARE, generated_at="2026-01-01 00:00:00", common_headers=None, common_query_params=None,
+                     business_flow=None, cleanup_steps=None)
+        run = self.generate(nulls)
+        self.assert_generated(run)
+        self.assertEqual(run.script, bare.script)
+
+        cleanup = self.generate(dict(nulls, cleanup_enabled=True))
+        self.assert_generated(cleanup)
+        self.assertNotIn("Traceback", cleanup.run.stderr)
+
+        step = {"name": "API 호출", "method": "GET", "endpoint": "/", "extract": None}
+        no_extract = self.generate(dict(BARE, generated_at="2026-01-01 00:00:00", business_flow=[step]))
+        self.assert_generated(no_extract)
+        self.assertEqual(no_extract.script, bare.script)
 
     def test_config_that_is_not_an_object_is_refused(self):
         run = self.generate(["not", "a", "config"])
