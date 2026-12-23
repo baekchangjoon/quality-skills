@@ -155,6 +155,8 @@ bzt output/<test_name>/locustfile.py \
   -o execution.hold-for=10s
 ```
 
+> Taurus가 설치돼 있으면 이 검증은 설정의 Base URL로 실제 요청을 약 10초간 보냅니다. 플로우에 쓰기·삭제 단계가 있으면 그 요청도 나갑니다. 운영 주소를 대상으로 할 때는 Taurus가 없는 환경에서 생성하거나, 검증용 주소로 생성한 뒤 실행 시 `BASE_URL` 환경변수로 대상을 바꾸세요.
+
 ---
 
 ## AWS DLT 업로드 방법

@@ -1,6 +1,6 @@
 # quality-skills
 
-Agent Skills ([agentskills.io](https://agentskills.io) format) for software quality work: reviewing and hardening tests, and gating pull requests with deterministic checks. Works with Claude Code, and with other agents that read `SKILL.md` folders.
+Agent Skills ([agentskills.io](https://agentskills.io) format) for software quality work: reviewing and hardening tests, gating pull requests with deterministic checks, and generating load test scripts. Works with Claude Code, and with other agents that read `SKILL.md` folders.
 
 | Skill | What it does |
 |---|---|
@@ -13,6 +13,9 @@ Agent Skills ([agentskills.io](https://agentskills.io) format) for software qual
 | [business-rule-coverage](skills/business-rule-coverage/SKILL.md) | Business-rule coverage for Java/Spring services: extracts rules (guarded throws, error responses, Bean Validation constraints), maps each to the error response the client sees, and counts rules that some test fired (pjacoco per-test coverage) and asserted in a way that tells the rule apart. Static mode without coverage |
 | [response-assertion-coverage](skills/response-assertion-coverage/SKILL.md) | Counts response fields the tests check by value (not just presence) and entity fields write endpoints change that a test reads back afterwards. Static: reads code, never calls the server |
 | [judge-tests](skills/judge-tests/SKILL.md) | Has the agent read each test and the product code it calls, and say which defect the test would fail on. Finds tests that pass but guard nothing, which shape-based rules cannot see. Advisory; a script checks the quoted lines and writes a JSON and Markdown report |
+| [k6-load-test](skills/k6-load-test/SKILL.md) | Generates a k6 load test script (`.js`) and a ZIP package for Distributed Load Testing on AWS from a config: load shape, thresholds, authentication, an ordered list of API calls, CSV test data, teardown |
+| [locust-load-test](skills/locust-load-test/SKILL.md) | Same for Locust: a `locustfile.py` that runs the calls as a `SequentialTaskSet` |
+| [jmeter-load-test](skills/jmeter-load-test/SKILL.md) | Same for Apache JMeter: a `.jmx` test plan with setUp, main and tearDown thread groups |
 
 The two unslop skills have three modes:
 
@@ -149,6 +152,24 @@ It drops findings whose quoted test line or product line is not in the files (wi
 
 Limits: the script checks that the quoted lines exist, not that the reasoning from them is right; only confirm mode tests that. Verdicts differ between runs, so run it more than once and merge. Cost grows with the number of tests, because each one needs the handler code read.
 
+## Load test scripts (k6-load-test, locust-load-test, jmeter-load-test)
+
+Each skill asks for the test's settings, writes them to a config file and runs a Python generator that fills a Jinja2 template. The output is one script and a ZIP package to upload to [Distributed Load Testing on AWS](https://aws.amazon.com/solutions/implementations/distributed-load-testing-on-aws/). Run from the skill folder:
+
+```bash
+pip install "jinja2>=3.1.0"
+python3 scripts/generate_k6.py --config assets/example-config.json --output ./output
+# output/shop-order-flow/shop-order-flow.js, output/shop-order-flow/data/users.csv, output/shop-order-flow_k6.zip
+```
+
+`generate_locust.py` and `generate_jmeter.py` take the same options. Copy `assets/example-config.json` and edit it; the JMeter config differs in a few keys (request bodies and status codes are strings, think time is `think_time_ms`). Without `--config` the generator asks its questions on the terminal.
+
+Credentials are not written into the script. They are read at run time from `AUTH_USERNAME`, `AUTH_PASSWORD`, `API_KEY` or the OAuth2 client variables (JMeter: properties of the same names).
+
+If Taurus is installed (`pip install bzt`), the generator also runs the script once through `bzt`. That run sends requests to the base URL in the config.
+
+Limits: the self-test checks that the scripts are generated, parse, and contain the expected calls. It does not run them on k6, Locust or JMeter. The generated Locust file needs Python 3.10+.
+
 ## Review bot (optional)
 
 Run review mode twice on the same commit, then filter with the deterministic helper:
@@ -164,6 +185,7 @@ It keeps only findings both runs agree on, whose quoted evidence matches the rea
 
 ```
 skills/<skill-name>/      one Agent Skill per folder (SKILL.md, references/, scripts/, assets/)
+skills/*-load-test/templates/  Jinja2 templates the load-test generators fill
 skills/restassured-index-source/tool/  Maven project for the JavaParser index jar (built on first use)
 skills/business-rule-coverage/tool/, skills/response-assertion-coverage/tool/  Maven projects for the two coverage jars (shared core copied in both)
 tests/selftest.sh         unslop gate self-test on fixtures (run by .github/workflows/selftest.yml)
@@ -180,6 +202,7 @@ tests/index-sample/       sample Maven test project (base class, helpers, genera
 tests/springcov-selftest.sh both coverage tools on tests/springcov-sample, static and with a per-test line map
 tests/springcov-sample/   sample Spring service sources and black-box tests (never built or run)
 tests/judge-fixtures/     small repo the judge_report.py tests cite (product code, tests, helpers)
+tests/loadtest-selftest.sh the three load-test generators run out of process with their example config (cases in tests/loadtest_cases.py; needs Jinja2)
 docs/                     design, requirements and plan for judge-tests, and the write-up of its model runs
 tests/expected/           expected findings per skill
 ```

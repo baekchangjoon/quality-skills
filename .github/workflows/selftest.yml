@@ -21,7 +21,20 @@ jobs:
       - name: Scripts parse
         run: |
           for f in skills/*/scripts/*.sh tests/*.sh; do bash -n "$f"; done
-          python3 -m py_compile skills/*/scripts/*.py tests/test_*.py tests/judge_e2e_cases.py tests/openapi-sample/*.py
+          python3 -m py_compile skills/*/scripts/*.py tests/test_*.py tests/judge_e2e_cases.py tests/loadtest_cases.py tests/openapi-sample/*.py
+
+  loadtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Jinja2
+        run: python -m pip install --quiet "jinja2>=3.1.0"
+      - name: k6, locust and jmeter load-test generators self-test
+        run: bash tests/loadtest-selftest.sh
 
   semgrep:
     runs-on: ubuntu-latest
