@@ -156,7 +156,7 @@
 ### REQ-014 — md 보고서를 파일로 쓴다
 - 유형: Functional
 - 우선순위: Must
-- 설명: `--out-md PATH`를 주면 합친 결과로 md 보고서를 쓴다. 순서는 요약(범위, 판정별 개수, 권고임을 알리는 문장), 지키지 않음, 테스트로 고칠 수 없는 것, 판단 못 함, 실행마다 판정이 다른 것, 판정이 빠진 테스트, 반증된 지적, 버린 지적, 지킴이다. 같은 입력이면 같은 내용이다.
+- 설명: `--out-md PATH`를 주면 합친 결과로 md 보고서를 쓴다. 순서는 요약(범위, 판정별 개수, 권고임을 알리는 문장), 지키지 않음, 테스트로 고칠 수 없는 것, 판단 못 함, 실행마다 판정이 다른 것, 판정이 빠진 테스트, 반증된 지적, 버린 항목, 읽지 않은 파일, 지킴이다. 항목이 없는 절은 뺀다. 같은 입력이면 같은 내용이다.
 - 수용기준:
   - Given 판정 종류가 모두 든 실행 결과, When `--out-md`로 실행하면, Then 파일이 기대 출력과 글자 단위로 같다.
   - Given 같은 입력, When 두 번 실행하면, Then 두 파일이 같다.
@@ -189,6 +189,7 @@
   - Given `evidence.file`이 `../outside/Secret.java`인 항목, When 스크립트를 실행하면, Then 같게 처리된다.
   - Given `product.file`이 저장소 안에 있지만 저장소 밖의 파일을 가리키는 심볼릭 링크인 항목, When 스크립트를 실행하면, Then 같게 처리된다.
   - Given `scope.files`에 `../outside/Secret.java`가 든 실행 결과, When 스크립트를 실행하면, Then 그 경로가 `unchecked_files`에 있고 그 파일은 열리지 않는다.
+  - Given 위의 입력들, When 근거 검증과 빠진 판정 찾기가 여는 파일을 모두 기록하면, Then `--root` 밖의 파일이 하나도 없다. (명령줄로 받은 실행 결과 파일과 출력 파일은 이 요구의 대상이 아니다.)
 - 검증 레벨: E2E black-box
 
 ### REQ-027 — 도우미 파일의 단언을 근거로 댈 수 있다
@@ -287,8 +288,8 @@
 - 우선순위: Must
 - 설명: 확인 모드는 대상 저장소의 사본에서, 통과하게 되는 결함을 넣고 그 테스트 하나를 돌려 결과를 적는다. 부르는 쪽의 작업 트리는 건드리지 않는다.
 - 수용기준:
-  - Given spring-petclinic 3회차 커밋과 `WebFlowIT.updateOwnerRedirectsAndPersists`의 `does-not-guard` 판정, When 확인 모드를 실행하면, Then 그 항목의 `confirmation.status`가 `confirmed`이고, `note`에 결함이 밖에서 보인다는 것을 확인한 요청과 응답이 적혀 있다.
-  - Given 확인 모드가 끝난 뒤, Then 원래 작업 트리의 `git status --porcelain`이 시작 전과 같고, 확인 모드가 만든 사본이 남아 있지 않고(`git worktree list`에 없음), 확인 모드가 띄운 서비스 프로세스가 남아 있지 않다.
+  - Given spring-petclinic 3회차 커밋과 `WebFlowIT.updateOwnerRedirectsAndPersists`의 `does-not-guard` 판정, When 확인 모드를 실행하면, Then 그 항목의 `confirmation.status`가 `confirmed`이고, `note`에 결함이 밖에서 보인다는 것을 확인한 요청과 응답이 적혀 있고, 결과의 `confirm_env`에 사본의 절대 경로, 쓴 포트, 띄운 프로세스 그룹 번호가 적혀 있다.
+  - Given 확인 모드가 끝난 뒤, Then 원래 작업 트리의 `git status --porcelain`이 시작 전과 같고, `confirm_env`에 적힌 사본 경로가 디스크에도 `git worktree list`에도 없고, 적힌 프로세스 그룹에 남은 프로세스가 없고, 적힌 포트를 듣는 프로세스가 없다.
 - 검증 레벨: local eval
 - 비고: 빌드할 수 없으면 통과로 세지 않고, 그 사실과 이유를 결과 문서에 적는다.
 
@@ -304,22 +305,22 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | JSON 꺼내기 | `tests/judge-selftest.sh` `REQ-001 fenced-json`, `REQ-001 invalid-json`, `REQ-001 bad-top-level` | E2E | 🔴 planned |
-| REQ-002 | 형식이 틀린 항목 | `tests/judge-selftest.sh` `REQ-002 missing-field`, `REQ-002 bad-types`, `REQ-002 unknown-kind` | E2E | 🔴 planned |
-| REQ-003 | 메서드 선언 | `tests/judge-selftest.sh` `REQ-003 declaration`, `REQ-003 not-a-test-method` | E2E | 🔴 planned |
-| REQ-004 | 맞는 근거 | `tests/judge-selftest.sh` `REQ-004 evidence-ok` | E2E | 🔴 planned |
-| REQ-005 | 줄 번호 바로잡기 | `tests/judge-selftest.sh` `REQ-005 line-slack` | E2E | 🔴 planned |
-| REQ-006 | 틀린 근거 | `tests/judge-selftest.sh` `REQ-006 evidence-mismatch` | E2E | 🔴 planned |
-| REQ-007 | 테스트 코드를 제품 근거로 | `tests/judge-selftest.sh` `REQ-007 product-in-scope`, `REQ-007 product-other-test`, `REQ-007 product-root`, `REQ-007 product-root-replaces-heuristic` | E2E | 🔴 planned |
-| REQ-008 | 실행 합치기 | `tests/judge-selftest.sh` `REQ-008 merge-agree`, `REQ-008 merge-disputed`, `REQ-008 min-agree`, `REQ-008 both-mismatch`, `REQ-008 duplicate`, `REQ-008 scope-union`, `REQ-008 min-agree-range`, `REQ-008 tie`, `REQ-008 confirmation-precedence` | E2E | 🔴 planned |
-| REQ-009 | 빠진 판정 | `tests/judge-selftest.sh` `REQ-009 missing`, `REQ-009 stacked-annotations`, `REQ-009 comments`, `REQ-009 disabled`, `REQ-009 declaration-forms`, `REQ-009 longer-annotation-names`, `REQ-009 unread-file`, `REQ-009 refuted-not-missing` | E2E | 🔴 planned |
-| REQ-010 | 모르는 확장자 | `tests/judge-selftest.sh` `REQ-010 unknown-extension`, `REQ-010 nonexistent-file` | E2E | 🔴 planned |
-| REQ-011 | 0개는 통과 아님 | `tests/judge-selftest.sh` `REQ-011 empty`, `REQ-011 allow-empty`, `REQ-011 all-mismatch`, `REQ-011 refuted-counts` | E2E | 🔴 planned |
-| REQ-012 | 지적이 있어도 0 | `tests/judge-selftest.sh` `REQ-012 advisory`, `REQ-012 confirmed-advisory` | E2E | 🔴 planned |
-| REQ-013 | 반증된 지적 | `tests/judge-selftest.sh` `REQ-013 refuted` | E2E | 🔴 planned |
-| REQ-014 | md 보고서 | `tests/judge-selftest.sh` `REQ-014 markdown`, `REQ-014 deterministic` | E2E | 🔴 planned |
-| REQ-015 | 합친 JSON | `tests/judge-selftest.sh` `REQ-015 json-keys`, `REQ-015 stdout-json`, `REQ-015 stdout-markdown` | E2E | 🔴 planned |
-| REQ-016 | 표준 라이브러리 | `tests/test_judge_report.py` `test_req_016_stdlib_only` | unit | 🔴 planned |
+| REQ-001 | JSON 꺼내기 | `tests/judge-selftest.sh` `REQ-001 fenced-json`, `REQ-001 invalid-json`, `REQ-001 bad-top-level` | E2E | 🟢 green |
+| REQ-002 | 형식이 틀린 항목 | `tests/judge-selftest.sh` `REQ-002 missing-field`, `REQ-002 bad-types`, `REQ-002 unknown-kind` | E2E | 🟢 green |
+| REQ-003 | 메서드 선언 | `tests/judge-selftest.sh` `REQ-003 declaration`, `REQ-003 not-a-test-method` | E2E | 🟢 green |
+| REQ-004 | 맞는 근거 | `tests/judge-selftest.sh` `REQ-004 evidence-ok` | E2E | 🟢 green |
+| REQ-005 | 줄 번호 바로잡기 | `tests/judge-selftest.sh` `REQ-005 line-slack` | E2E | 🟢 green |
+| REQ-006 | 틀린 근거 | `tests/judge-selftest.sh` `REQ-006 evidence-mismatch` | E2E | 🟢 green |
+| REQ-007 | 테스트 코드를 제품 근거로 | `tests/judge-selftest.sh` `REQ-007 product-in-scope`, `REQ-007 product-other-test`, `REQ-007 product-root`, `REQ-007 product-root-replaces-heuristic` | E2E | 🟢 green |
+| REQ-008 | 실행 합치기 | `tests/judge-selftest.sh` `REQ-008 merge-agree`, `REQ-008 merge-disputed`, `REQ-008 min-agree`, `REQ-008 both-mismatch`, `REQ-008 duplicate`, `REQ-008 scope-union`, `REQ-008 min-agree-range`, `REQ-008 tie`, `REQ-008 confirmation-precedence` | E2E | 🟢 green |
+| REQ-009 | 빠진 판정 | `tests/judge-selftest.sh` `REQ-009 missing`, `REQ-009 stacked-annotations`, `REQ-009 comments`, `REQ-009 disabled`, `REQ-009 declaration-forms`, `REQ-009 longer-annotation-names`, `REQ-009 unread-file`, `REQ-009 refuted-not-missing` | E2E | 🟢 green |
+| REQ-010 | 모르는 확장자 | `tests/judge-selftest.sh` `REQ-010 unknown-extension`, `REQ-010 nonexistent-file` | E2E | 🟢 green |
+| REQ-011 | 0개는 통과 아님 | `tests/judge-selftest.sh` `REQ-011 empty`, `REQ-011 allow-empty`, `REQ-011 all-mismatch`, `REQ-011 refuted-counts` | E2E | 🟢 green |
+| REQ-012 | 지적이 있어도 0 | `tests/judge-selftest.sh` `REQ-012 advisory`, `REQ-012 confirmed-advisory` | E2E | 🟢 green |
+| REQ-013 | 반증된 지적 | `tests/judge-selftest.sh` `REQ-013 refuted` | E2E | 🟢 green |
+| REQ-014 | md 보고서 | `tests/judge-selftest.sh` `REQ-014 markdown`, `REQ-014 deterministic` | E2E | 🟢 green |
+| REQ-015 | 합친 JSON | `tests/judge-selftest.sh` `REQ-015 json-keys`, `REQ-015 stdout-json`, `REQ-015 stdout-markdown` | E2E | 🟢 green |
+| REQ-016 | 표준 라이브러리 | `tests/test_judge_report.py` `test_req_016_stdlib_only` | unit | 🟢 green |
 | REQ-017 | 스킬 폴더 형식 | `tests/test_judge_skill_files.py` `test_req_017_skill_folder` | unit | 🔴 planned |
 | REQ-018 | README와 CI | `tests/test_judge_skill_files.py` `test_req_018_readme_and_ci` | unit | 🔴 planned |
 | REQ-019 | 읽기 전용 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-019` | local eval | 🔴 planned |
@@ -329,10 +330,10 @@
 | REQ-023 | 빠짐없는 판정 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-023` | local eval | 🔴 planned |
 | REQ-024 | 확인 모드 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-024` | local eval | 🔴 planned |
 | REQ-025 | 프로필 없음 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-025` | local eval | 🔴 planned |
-| REQ-026 | 저장소 밖 경로 | `tests/judge-selftest.sh` `REQ-026 path-outside-root`, `REQ-026 evidence-file-outside`, `REQ-026 symlink-outside`, `REQ-026 scope-outside` | E2E | 🔴 planned |
-| REQ-027 | 도우미 파일 근거 | `tests/judge-selftest.sh` `REQ-027 evidence-file`, `REQ-027 evidence-file-missing` | E2E | 🔴 planned |
+| REQ-026 | 저장소 밖 경로 | `tests/judge-selftest.sh` `REQ-026 path-outside-root`, `REQ-026 evidence-file-outside`, `REQ-026 symlink-outside`, `REQ-026 scope-outside`; `tests/test_judge_report.py` `test_req_026_never_opens_outside_root` | E2E + unit | 🟢 green |
+| REQ-027 | 도우미 파일 근거 | `tests/judge-selftest.sh` `REQ-027 evidence-file`, `REQ-027 evidence-file-missing` | E2E | 🟢 green |
 
-Coverage: 0/27 green (0%) — target 100% (대상: Must 25 + 미연기 Should 2)
+Coverage: 18/27 green (67%) — target 100% (대상: Must 25 + 미연기 Should 2)
 
 ## 기준표에 넣지 않은 테스트
 
