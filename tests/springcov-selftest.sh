@@ -59,6 +59,61 @@ bash "$rules/scripts/rule-coverage.sh" --root "$sample" --lines-json "$sample/co
 summarize_rules "$work/cov/rules.json" > "$work/cov.txt"
 check springcov-rules-coverage "$work/cov.txt"
 
+# JaCoCo XML reports made from the same per-test lines, so the result must equal the lines-json run.
+# "plain" carries the DOCTYPE JaCoCo writes (its report.dtd is not on disk). "hostile" adds external
+# entities to two reports: a parameter entity whose file is missing (opening it stops the tool) and a
+# general entity whose file would add a covered line (OrderController:28 for the quantity test).
+# Neither may be opened, so the result must not change.
+make_xml_dir() {  # out_dir hostile(0|1)
+  python3 - "$sample/coverage-lines.json" "$1" "$2" <<'PY'
+import json, os, sys
+lines_by_test, out_dir, hostile = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3] == "1"
+os.makedirs(os.path.join(out_dir, "reports"))
+JACOCO = '<!DOCTYPE report PUBLIC "-//JACOCO//DTD Report 1.1//EN" "report.dtd">'
+GENERAL = '<!DOCTYPE report [<!ENTITY extra SYSTEM "../outside/extra-coverage.ent">]>'
+PARAMETER = '<!DOCTYPE report [<!ENTITY % remote SYSTEM "../outside/missing-params.dtd"> %remote;]>'
+if hostile:
+    os.makedirs(os.path.join(out_dir, "outside"))
+    with open(os.path.join(out_dir, "outside", "extra-coverage.ent"), "w") as handle:
+        handle.write('<package name="sample/shop"><sourcefile name="OrderController.java">'
+                     '<line nr="28" mi="0" ci="3" mb="0" cb="0"/></sourcefile></package>')
+for number, (test_id, files) in enumerate(sorted(lines_by_test.items())):
+    doctype, reference = JACOCO, ""
+    if hostile and test_id.endswith("#quantityOverLimitIsRejectedWithItsCode"):
+        doctype, reference = GENERAL, "&extra;"
+    elif hostile and number == 0:
+        doctype = PARAMETER
+    packages = {}
+    for path, lines in files.items():
+        package, name = path.rsplit("/", 1)
+        packages.setdefault(package, []).append((name, lines))
+    body = "".join(
+        '<package name="%s">%s</package>' % (package, "".join(
+            '<sourcefile name="%s">%s</sourcefile>' % (name, "".join(
+                '<line nr="%d" mi="0" ci="3" mb="0" cb="0"/>' % line for line in lines))
+            for name, lines in sources))
+        for package, sources in sorted(packages.items()))
+    with open(os.path.join(out_dir, "reports", test_id + ".xml"), "w") as handle:
+        handle.write('<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n%s\n<report name="t">%s%s</report>\n'
+                     % (doctype, reference, body))
+PY
+}
+
+echo "== business-rule-coverage, coverage mode (JaCoCo xml dir)"
+make_xml_dir "$work/xml-plain" 0
+bash "$rules/scripts/rule-coverage.sh" --root "$sample" --xml-dir "$work/xml-plain/reports" --out "$work/xml" --quiet
+summarize_rules "$work/xml/rules.json" > "$work/xml.txt"
+check springcov-rules-coverage "$work/xml.txt"
+
+echo "== business-rule-coverage, xml dir with external entities (must not be opened)"
+make_xml_dir "$work/xml-hostile" 1
+if bash "$rules/scripts/rule-coverage.sh" --root "$sample" --xml-dir "$work/xml-hostile/reports" --out "$work/xmlh" --quiet; then
+  summarize_rules "$work/xmlh/rules.json" > "$work/xmlh.txt"
+  check springcov-rules-coverage "$work/xmlh.txt"
+else
+  echo "FAIL xml dir with external entities: the tool stopped"; status=1
+fi
+
 echo "== response-assertion-coverage"
 bash "$asserts/scripts/assertion-coverage.sh" --root "$sample" --out "$work/assert" --quiet
 python3 - "$work/assert/assertion-coverage.json" > "$work/assert.txt" <<'PY'
