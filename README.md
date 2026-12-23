@@ -12,6 +12,7 @@ Agent Skills ([agentskills.io](https://agentskills.io) format) for software qual
 | [openapi-contract-filter](skills/openapi-contract-filter/SKILL.md) | Wires the OpenAPI validator into REST Assured tests as one global filter, so every request and response is checked against the spec. Runtime: needs the spec and a running server |
 | [business-rule-coverage](skills/business-rule-coverage/SKILL.md) | Business-rule coverage for Java/Spring services: extracts rules (guarded throws, error responses, Bean Validation constraints), maps each to the error response the client sees, and counts rules that some test fired (pjacoco per-test coverage) and asserted in a way that tells the rule apart. Static mode without coverage |
 | [response-assertion-coverage](skills/response-assertion-coverage/SKILL.md) | Counts response fields the tests check by value (not just presence) and entity fields write endpoints change that a test reads back afterwards. Static: reads code, never calls the server |
+| [judge-tests](skills/judge-tests/SKILL.md) | Has the agent read each test and the product code it calls, and say which defect the test would fail on. Finds tests that pass but guard nothing, which shape-based rules cannot see. Advisory; a script checks the quoted lines and writes a JSON and Markdown report |
 
 The two unslop skills have three modes:
 
@@ -127,6 +128,24 @@ Accuracy against hand-made lists (13 public sample repositories: backend-samples
 | changed fields read back by a test (8 in the list) | precision 0.833, recall 0.625 | precision 1.000, recall 0.625 |
 
 The "after" column is measured on the same lists the fixes were made against, so it is an upper bound; the lists were built with the same rule definitions the tools use. Static mode overstates "fired": on spring-petclinic it reported 13 status-only rules where per-test coverage showed 3. Use coverage mode for a gate.
+## Test judgement (judge-tests)
+
+The gates above look at the shape of test code. Some hollow tests only show when you read the product code: a write that is never read back, a string that is also in the response of the opposite case, an error test whose input another rule rejects with the same status. `judge-tests` has the agent answer one question per test method: which defect in the code this test claims to guard would make it fail?
+
+- **Judge mode** (default): read-only. No build, no server, no network. Each test gets one verdict: `guards`, `does-not-guard` (with the product file and line of a defect that would survive), `untestable` (no test could tell from outside; report it, do not fix the test) or `cannot-judge`.
+- **Confirm mode**: where the service can run locally, inject the surviving defect into a throwaway copy, run that one test, and record `confirmed` or `refuted`. The caller's working tree is never changed.
+- First profile: Java REST Assured black-box API tests. Other test kinds get a profile file later; files with no profile are listed, not judged.
+
+The agent writes its verdicts as JSON. The script checks them and writes the report:
+
+```bash
+python3 skills/judge-tests/scripts/judge_report.py run1.json run2.json run3.json \
+  --root . --min-agree 2 --out-json judge.json --out-md judge.md
+```
+
+It drops findings whose quoted test line or product line is not in the files (within 2 lines), never opens a path outside `--root`, keeps a verdict only when `--min-agree` runs gave it (the rest are listed as disputed), and lists test methods that got no verdict. Exit code 0 means the report was written, 2 means unreadable input or no test judged. Findings never fail the run: the verdicts come from a model and are advisory. Python 3.8+, standard library only.
+
+Limits: the script checks that the quoted lines exist, not that the reasoning from them is right; only confirm mode tests that. Verdicts differ between runs, so run it more than once and merge. Cost grows with the number of tests, because each one needs the handler code read.
 
 ## Review bot (optional)
 
@@ -150,12 +169,16 @@ tests/test_semgrep_gate.py direct Python unit tests for semgrep_gate.py (python3
 tests/semgrep-selftest.sh Python unit tests + Semgrep rule tests + Semgrep PR gate on the same fixtures
 tests/openapi-selftest.sh contract filter against a stub server (good, bad, no spec), REST Assured 5 and 7
 tests/index-selftest.sh   both restassured-index tools on tests/index-sample, then the Semgrep gate with each index
+tests/judge-selftest.sh   judge_report.py run out of process on a fixture repo (cases in tests/judge_e2e_cases.py)
+tests/test_judge_report.py, tests/test_judge_skill_files.py  unit tests for judge_report.py and the judge-tests skill folder
 tests/make-fixture-repo.sh builds the throwaway git repo (base branch + PR branch) the gate tests use
 tests/fixtures/           base and PR versions of sample test files
 tests/openapi-sample/     sample spec, stub server and Maven test project for the contract filter
 tests/index-sample/       sample Maven test project (base class, helpers, generated test outside the build)
 tests/springcov-selftest.sh both coverage tools on tests/springcov-sample, static and with a per-test line map
 tests/springcov-sample/   sample Spring service sources and black-box tests (never built or run)
+tests/judge-fixtures/     small repo the judge_report.py tests cite (product code, tests, helpers)
+docs/                     design, requirements and plan for judge-tests, and the write-up of its model runs
 tests/expected/           expected findings per skill
 ```
 
