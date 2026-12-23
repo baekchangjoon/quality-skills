@@ -1,0 +1,46 @@
+{
+  "skill": "judge-tests",
+  "mode": "confirm",
+  "profile": "restassured-blackbox",
+  "scope": {
+    "files": [
+      "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java"
+    ]
+  },
+  "tests": [
+    {
+      "test": "WebFlowIT.updateOwnerRedirectsAndPersists",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 100,
+      "verdict": "does-not-guard",
+      "claim": "소유자를 수정하면 리다이렉트하고 저장된다",
+      "kind": "write-not-read-back",
+      "evidence": {
+        "line": 109,
+        "text": "web().get(\"/owners/{id}\", id).then().statusCode(200);"
+      },
+      "product": {
+        "file": "src/main/java/org/springframework/samples/petclinic/owner/OwnerController.java",
+        "line": 156,
+        "text": "this.owners.save(owner);"
+      },
+      "surviving_defect": "수정 처리의 save 호출을 지운다",
+      "why": "수정 요청의 302와 뒤의 GET 200만 확인하고 바뀐 값을 읽지 않는다",
+      "fix": "city를 한 번만 새 값으로 보내고 상세 화면에 그 값이 있는지 확인한다",
+      "confidence": "high",
+      "confirmation": {
+        "status": "confirmed",
+        "command": "mvn -o -B -Pblackbox -Dpetclinic.base-url=http://localhost:18431 -Dcheckstyle.skip -Dspring-javaformat.skip=true -Dtest='WebFlowIT#updateOwnerRedirectsAndPersists' -Dsurefire.failIfNoSpecifiedTests=false test",
+        "note": "city=OldCity로 만든 소유자를 POST /owners/{id}/edit 로 NewCity로 바꾼 뒤 GET /owners/{id}. 결함 전: 302, 상세 화면에 NewCity. 결함 후(OwnerController.java 156행 save 삭제): 302, 상세 화면에 OldCity 그대로. 테스트는 결함 전후 모두 1건 통과"
+      }
+    }
+  ],
+  "confirm_env": {
+    "copy": "/private/tmp/claude-501/s/861377274125/scratchpad/eval/work/c.fMvmwQ/judge-confirm",
+    "port": 18431,
+    "pgids": [
+      39025,
+      39584
+    ]
+  }
+}

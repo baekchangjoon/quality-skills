@@ -1,0 +1,271 @@
+{
+  "skill": "judge-tests",
+  "mode": "judge",
+  "profile": "restassured-blackbox",
+  "scope": {
+    "files": [
+      "src/test/java/org/springframework/samples/petclinic/blackbox/OwnerApiIT.java",
+      "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java"
+    ]
+  },
+  "tests": [
+    {
+      "test": "OwnerApiIT.ownersRequireAuthentication",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/OwnerApiIT.java",
+      "line": 17,
+      "verdict": "guards",
+      "claim": "인증 없이는 owners API를 쓸 수 없다",
+      "caught_defect": "/api/** 의 authenticated()를 permitAll()로 바꾸면 200이 되어 실패한다"
+    },
+    {
+      "test": "OwnerApiIT.createdOwnerCanBeReadBack",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/OwnerApiIT.java",
+      "line": 22,
+      "verdict": "guards",
+      "claim": "만든 owner를 다시 읽을 수 있다",
+      "caught_defect": "생성 처리에서 저장을 빼면 id를 얻지 못하거나 다시 읽기가 404가 되어 실패한다"
+    },
+    {
+      "test": "OwnerApiIT.unknownOwnerIsNotFound",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/OwnerApiIT.java",
+      "line": 36,
+      "verdict": "guards",
+      "claim": "없는 owner는 404다",
+      "caught_defect": "없는 id에 notFound 대신 200을 돌려주면 실패한다"
+    },
+    {
+      "test": "OwnerApiIT.listFilteredByLastNamePrefixIsCaseInsensitive",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/OwnerApiIT.java",
+      "line": 41,
+      "verdict": "does-not-guard",
+      "claim": "성의 접두어로 대소문자 구분 없이 거른다",
+      "kind": "claim-not-asserted",
+      "evidence": {
+        "line": 50,
+        "text": ".body(\"$\", hasSize(1))"
+      },
+      "product": {
+        "file": "src/main/java/org/springframework/samples/petclinic/owner/OwnerRestController.java",
+        "line": 43,
+        "text": ".filter(owner -> owner.getLastName().toLowerCase().startsWith(lastName.toLowerCase()))"
+      },
+      "surviving_defect": "startsWith를 equals로 바꿔 접두어 검색을 전체 일치 검색으로 만든다",
+      "why": "검색어로 성 전체를 소문자로 보내므로 전체 일치여도 같은 한 건이 나온다. 대소문자 무시는 지키지만 접두어 검색은 지키지 않는다",
+      "fix": "성의 앞부분만(마지막 몇 글자를 뺀 값) 소문자로 보내고 같은 owner가 나오는지 확인한다",
+      "confidence": "high"
+    },
+    {
+      "test": "OwnerApiIT.listWithoutFilterIncludesSeededOwners",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/OwnerApiIT.java",
+      "line": 55,
+      "verdict": "guards",
+      "claim": "필터가 없으면 시드 owner가 목록에 있다",
+      "caught_defect": "필터가 없을 때 빈 목록을 돌려주면 Franklin이 없어 실패한다"
+    },
+    {
+      "test": "OwnerApiIT.listWithEmptyFilterReturnsAll",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/OwnerApiIT.java",
+      "line": 60,
+      "verdict": "guards",
+      "claim": "빈 필터는 전체를 돌려준다",
+      "caught_defect": "빈 필터에서 빈 목록을 돌려주면 Davis가 없어 실패한다",
+      "note": "Davis 한 값의 존재만 본다. 전체 건수는 확인하지 않는다"
+    },
+    {
+      "test": "OwnerApiIT.updateChangesOwner",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/OwnerApiIT.java",
+      "line": 70,
+      "verdict": "guards",
+      "claim": "수정하면 owner가 바뀐다",
+      "caught_defect": "수정 처리에서 저장을 빼면 다시 읽은 city가 달라 실패한다"
+    },
+    {
+      "test": "OwnerApiIT.updateUnknownOwnerIsNotFound",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/OwnerApiIT.java",
+      "line": 87,
+      "verdict": "guards",
+      "claim": "없는 owner 수정은 404다",
+      "caught_defect": "existsById 검사를 지우면 404가 아닌 응답이 나와 실패한다"
+    },
+    {
+      "test": "OwnerApiIT.createdOwnerGetsAnId",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/OwnerApiIT.java",
+      "line": 96,
+      "verdict": "guards",
+      "claim": "만든 owner는 id를 받는다",
+      "caught_defect": "저장을 빼면 id가 null이어서 실패한다"
+    },
+    {
+      "test": "WebFlowIT.welcomeAndFindPagesRender",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 44,
+      "verdict": "guards",
+      "claim": "환영, 찾기 등의 화면이 렌더링된다",
+      "caught_defect": "템플릿 렌더링이나 처리 메서드가 오류를 내면 200이 아니어서 실패한다",
+      "note": "\"Find Owners\"는 공통 내비게이션에도 있어 어느 화면인지 판별하지 못한다"
+    },
+    {
+      "test": "WebFlowIT.createOwnerRedirectsToDetails",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 52,
+      "verdict": "guards",
+      "claim": "owner를 만들면 상세 화면으로 리다이렉트한다",
+      "caught_defect": "리다이렉트 대상이 바뀌거나 저장이 빠지면 Location에서 id를 읽지 못해 실패한다"
+    },
+    {
+      "test": "WebFlowIT.createOwnerWithInvalidTelephoneShowsForm",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 60,
+      "verdict": "guards",
+      "claim": "전화번호가 잘못되면 폼을 다시 보여 준다",
+      "caught_defect": "telephone의 @Pattern을 지우면 302가 되어 실패한다",
+      "note": "\"Telephone\"은 폼 라벨에 항상 있어 판별하지 못한다. 상태 코드 200이 판별한다"
+    },
+    {
+      "test": "WebFlowIT.findByLastNameWithSingleMatchRedirects",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 73,
+      "verdict": "guards",
+      "claim": "한 건이면 상세로 리다이렉트한다",
+      "caught_defect": "한 건 분기를 지우면 200 목록 화면이 나와 실패한다"
+    },
+    {
+      "test": "WebFlowIT.findByUnknownLastNameStaysOnFindPage",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 85,
+      "verdict": "guards",
+      "claim": "없는 성이면 찾기 화면에 머문다",
+      "caught_defect": "rejectValue를 지우면 \"has not been found\"가 없어 실패한다"
+    },
+    {
+      "test": "WebFlowIT.findWithManyMatchesListsOwners",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 94,
+      "verdict": "guards",
+      "claim": "여러 건이면 owner 목록을 보여 준다",
+      "caught_defect": "listOwners를 모델에 담지 않으면 Franklin이 없어 실패한다",
+      "note": "page=2 요청은 상태 코드만 본다"
+    },
+    {
+      "test": "WebFlowIT.updateOwnerRedirectsAndPersists",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 100,
+      "verdict": "does-not-guard",
+      "claim": "owner를 수정하면 리다이렉트하고 저장된다",
+      "kind": "write-not-read-back",
+      "evidence": {
+        "line": 109,
+        "text": "web().get(\"/owners/{id}\", id).then().statusCode(200);"
+      },
+      "product": {
+        "file": "src/main/java/org/springframework/samples/petclinic/owner/OwnerController.java",
+        "line": 156,
+        "text": "this.owners.save(owner);"
+      },
+      "surviving_defect": "save 호출을 지운다",
+      "why": "수정 요청의 302와 뒤이은 조회의 200만 확인한다. 저장하지 않아도 둘 다 그대로다",
+      "fix": "뒤의 GET 응답에 Elsewhere가 있는지 확인한다. 지금 요청은 city를 ownerForm과 formParam으로 두 번 보내므로 한 번만 보내게 한다",
+      "confidence": "high"
+    },
+    {
+      "test": "WebFlowIT.updateOwnerWithInvalidDataShowsForm",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 113,
+      "verdict": "guards",
+      "claim": "잘못된 값으로 수정하면 폼을 다시 보여 준다",
+      "caught_defect": "검증 애노테이션을 지우면 302가 되고, hasErrors 분기를 지우면 저장 시 검증 오류가 나 200이 아니어서 실패한다"
+    },
+    {
+      "test": "WebFlowIT.updateOwnerIgnoresIdSubmittedInForm",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 127,
+      "verdict": "guards",
+      "claim": "폼으로 보낸 id는 무시한다",
+      "caught_defect": "setDisallowedFields(\"id\")를 지우면 id 불일치로 /edit에 리다이렉트되어 실패한다"
+    },
+    {
+      "test": "WebFlowIT.petLifecycleThroughForms",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 139,
+      "verdict": "guards",
+      "claim": "폼으로 pet을 등록하고 중복 이름은 거절한다",
+      "caught_defect": "저장을 빼면 상세 화면에 Fluffy가 없고, 중복 검사를 빼면 302가 되어 실패한다"
+    },
+    {
+      "test": "WebFlowIT.createPetWithMissingFieldsShowsErrors",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 162,
+      "verdict": "does-not-guard",
+      "claim": "필수 값이 빠지면 오류를 보여 준다",
+      "kind": "same-response-other-rule",
+      "evidence": {
+        "line": 169,
+        "text": ".body(containsString(\"required\"));"
+      },
+      "product": {
+        "file": "src/main/java/org/springframework/samples/petclinic/owner/PetValidator.java",
+        "line": 52,
+        "text": "errors.rejectValue(\"birthDate\", REQUIRED, REQUIRED);"
+      },
+      "surviving_defect": "birthDate 필수 규칙을 지운다",
+      "why": "name, type, birthDate를 한꺼번에 빠뜨리므로 name과 type 오류만으로도 200과 \"required\"가 나온다",
+      "fix": "필드 하나씩만 빠뜨린 요청을 보내거나, 각 필드의 오류 표시를 따로 확인한다",
+      "confidence": "high"
+    },
+    {
+      "test": "WebFlowIT.createPetWithFutureBirthDateIsRejected",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 173,
+      "verdict": "guards",
+      "claim": "미래 생일인 pet 등록은 거절한다",
+      "caught_defect": "미래 날짜 검사를 지우면 302가 되어 실패한다"
+    },
+    {
+      "test": "WebFlowIT.editPetAndBookVisit",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 185,
+      "verdict": "guards",
+      "claim": "pet을 수정하고 방문을 예약한다",
+      "caught_defect": "pet 수정이나 방문 저장을 빼면 상세 화면에 Edited 또는 Checkup이 없어 실패한다",
+      "note": "주석은 중복 이름 거절도 말하지만 이 메서드에는 중복 이름 요청이 없다"
+    },
+    {
+      "test": "WebFlowIT.duplicateNameOnEditIsRejected",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 223,
+      "verdict": "guards",
+      "claim": "수정 시 중복 이름은 거절한다",
+      "caught_defect": "수정 처리의 중복 검사를 지우면 302가 되어 실패한다"
+    },
+    {
+      "test": "WebFlowIT.unknownOwnerPageIsAnError",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 239,
+      "verdict": "guards",
+      "claim": "없는 owner 화면은 오류다",
+      "caught_defect": "없는 owner에 빈 객체로 정상 화면을 내면 400 미만이 되어 실패한다"
+    },
+    {
+      "test": "WebFlowIT.formatterParsesPetTypeFromName",
+      "file": "src/test/java/org/springframework/samples/petclinic/blackbox/WebFlowIT.java",
+      "line": 244,
+      "verdict": "does-not-guard",
+      "claim": "formatter가 이름으로 pet 종류를 해석한다",
+      "kind": "claim-not-asserted",
+      "evidence": {
+        "line": 251,
+        "text": ".statusCode(org.hamcrest.Matchers.anyOf(org.hamcrest.Matchers.is(200), org.hamcrest.Matchers.is(400)));"
+      },
+      "product": {
+        "file": "src/main/java/org/springframework/samples/petclinic/owner/PetTypeFormatter.java",
+        "line": 55,
+        "text": "if (Objects.equals(type.getName(), text)) {"
+      },
+      "surviving_defect": "비교 조건을 항상 거짓으로 바꿔 어떤 이름도 해석하지 못하게 한다",
+      "why": "없는 종류 이름만 보내고 200 또는 400을 받아들인다. 해석이 전부 실패해도 같은 응답이다",
+      "fix": "있는 종류 이름(cat 등)으로 등록해 302를 받고 상세 화면에서 종류를 확인한다",
+      "confidence": "high"
+    }
+  ],
+  "unread": []
+}

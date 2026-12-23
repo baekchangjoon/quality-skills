@@ -1,0 +1,47 @@
+{
+  "skill": "judge-tests",
+  "mode": "judge",
+  "profile": "restassured-blackbox",
+  "scope": {"files": ["src/test/java/api/OwnerApiIT.java"]},
+  "tests": [
+    {
+      "test": "OwnerApiIT.updatePersists",
+      "file": "src/test/java/api/OwnerApiIT.java",
+      "line": 14,
+      "verdict": "does-not-guard",
+      "kind": "write-not-read-back",
+      "claim": "소유자 수정이 저장된다",
+      "evidence": {"line": 20, "text": "ApiSupport.web().get(\"/owners/{id}\", id).then().statusCode(200);"},
+      "product": {"file": "src/main/java/demo/OwnerController.java", "line": 19, "text": "owners.save(owner);"},
+      "surviving_defect": "save 호출을 지운다",
+      "why": "수정 요청은 302만, 뒤의 GET은 200만 확인하고 city 값을 보지 않는다. 저장을 빼도 달라지는 단언이 없다. 참고: 처리 메서드에 경로 애노테이션이 없어 연결은 추론이며, 코드대로면 telephone 없는 이 입력은 16행의 owners/form으로 빠져 save에 닿지 않고 302 단언도 실패할 수 있다",
+      "fix": "유효한 telephone을 함께 보내고, 수정 뒤 조회 응답의 city가 Elsewhere인지 확인한다",
+      "confidence": "medium"
+    },
+    {
+      "test": "OwnerApiIT.createReturnsId",
+      "file": "src/test/java/api/OwnerApiIT.java",
+      "line": 25,
+      "verdict": "cannot-judge",
+      "claim": "created owner gets an id",
+      "why": "POST /api/owners를 처리하는 제품 코드가 저장소에 없다"
+    },
+    {
+      "test": "OwnerApiIT.invalidAmount",
+      "file": "src/test/java/api/OwnerApiIT.java",
+      "line": 32,
+      "verdict": "cannot-judge",
+      "claim": "invalid amount (is rejected)",
+      "why": "POST /api/orders를 처리하는 제품 코드가 저장소에 없다"
+    },
+    {
+      "test": "OwnerApiIT.skipped",
+      "file": "src/test/java/api/OwnerApiIT.java",
+      "line": 38,
+      "verdict": "cannot-judge",
+      "claim": "GET /slow가 200으로 응답한다",
+      "why": "GET /slow를 처리하는 제품 코드가 저장소에 없다"
+    }
+  ],
+  "unread": [{"file": "src/test/java/demo/PriceCalculatorTest.java", "reason": "프로필 없음"}]
+}
