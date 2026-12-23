@@ -143,7 +143,7 @@ python3 skills/judge-tests/scripts/judge_report.py run1.json run2.json run3.json
   --root . --min-agree 2 --out-json judge.json --out-md judge.md
 ```
 
-It drops findings whose quoted test line or product line is not in the files (within 2 lines), never opens a path outside `--root`, keeps a verdict only when `--min-agree` runs gave it (the rest are listed as disputed), and lists test methods that got no verdict. Exit code 0 means the report was written, 2 means unreadable input or no test judged. Findings never fail the run: the verdicts come from a model and are advisory. Python 3.8+, standard library only.
+It drops findings whose quoted test line or product line is not in the files (within 2 lines), never opens a path outside `--root`, keeps a verdict only when `--min-agree` runs gave it (the rest are listed as disputed), and lists test methods that got no verdict. Exit code 0 means the report was written; 2 means bad input or options, an unwritable output path, or no test judged. Findings never fail the run: the verdicts come from a model and are advisory. Python 3.8+, standard library only.
 
 Limits: the script checks that the quoted lines exist, not that the reasoning from them is right; only confirm mode tests that. Verdicts differ between runs, so run it more than once and merge. Cost grows with the number of tests, because each one needs the handler code read.
 
