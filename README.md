@@ -13,9 +13,9 @@ Agent Skills ([agentskills.io](https://agentskills.io) format) for software qual
 | [business-rule-coverage](skills/business-rule-coverage/SKILL.md) | Business-rule coverage for Java/Spring services: extracts rules (guarded throws, error responses, Bean Validation constraints), maps each to the error response the client sees, and counts rules that some test fired (pjacoco per-test coverage) and asserted in a way that tells the rule apart. Static mode without coverage |
 | [response-assertion-coverage](skills/response-assertion-coverage/SKILL.md) | Counts response fields the tests check by value (not just presence) and entity fields write endpoints change that a test reads back afterwards. Static: reads code, never calls the server |
 | [judge-tests](skills/judge-tests/SKILL.md) | Has the agent read each test and the product code it calls, and say which defect the test would fail on. Finds tests that pass but guard nothing, which shape-based rules cannot see. Advisory; a script checks the quoted lines and writes a JSON and Markdown report |
-| [k6-load-test](skills/k6-load-test/SKILL.md) | Generates a k6 load test script (`.js`) and a ZIP package for Distributed Load Testing on AWS from a config: load shape, thresholds, authentication, an ordered list of API calls, CSV test data, teardown |
-| [locust-load-test](skills/locust-load-test/SKILL.md) | Same for Locust: a `locustfile.py` that runs the calls as a `SequentialTaskSet` |
-| [jmeter-load-test](skills/jmeter-load-test/SKILL.md) | Same for Apache JMeter: a `.jmx` test plan with setUp, main and tearDown thread groups |
+| [k6-load-test](skills/k6-load-test/SKILL.md) | Generates a k6 load test script (`.js`) and a ZIP package for Distributed Load Testing on AWS from a config: load stages, p95 and error-rate thresholds, authentication, an ordered list of API calls, CSV loading, teardown |
+| [locust-load-test](skills/locust-load-test/SKILL.md) | Generates a `locustfile.py` and ZIP package: the API calls as a `SequentialTaskSet`, authentication, wait time, CSV loading, teardown. User count, spawn rate and run time are set outside the file |
+| [jmeter-load-test](skills/jmeter-load-test/SKILL.md) | Generates an Apache JMeter `.jmx` test plan and ZIP package: setUp (login), main and tearDown thread groups, threads, ramp-up and duration, status assertions, CSV data set. No response-time threshold |
 
 The two unslop skills have three modes:
 
@@ -158,17 +158,17 @@ Each skill asks for the test's settings, writes them to a config file and runs a
 
 ```bash
 pip install "jinja2>=3.1.0"
-python3 scripts/generate_k6.py --config assets/example-config.json --output ./output
-# output/shop-order-flow/shop-order-flow.js, output/shop-order-flow/data/users.csv, output/shop-order-flow_k6.zip
+python3 scripts/generate_k6.py --config assets/example-config.json --output ~/loadtest-output --no-validate
+# ~/loadtest-output/shop-order-flow/shop-order-flow.js, .../shop-order-flow/data/users.csv, ~/loadtest-output/shop-order-flow_k6.zip
 ```
 
-`generate_locust.py` and `generate_jmeter.py` take the same options. Copy `assets/example-config.json` and edit it; the JMeter config differs in a few keys (request bodies and status codes are strings, think time is `think_time_ms`). Without `--config` the generator asks its questions on the terminal.
+`generate_locust.py` and `generate_jmeter.py` take the same options. Copy `assets/example-config.json` and edit it. Only `test_name` and `base_url` are required; other keys fall back to defaults. The JMeter config differs in a few keys (request bodies and status codes are strings, think time is `think_time_ms`). Without `--config` the generator asks its questions on the terminal.
 
 Credentials are not written into the script. They are read at run time from `AUTH_USERNAME`, `AUTH_PASSWORD`, `API_KEY` or the OAuth2 client variables (JMeter: properties of the same names).
 
-If Taurus is installed (`pip install bzt`), the generator also runs the script once through `bzt`. That run sends requests to the base URL in the config, including the write and delete steps. Pass `--no-validate` to skip it.
+Without `--no-validate`, and if Taurus is installed (`pip install bzt`), the generator also hands the script to `bzt` for a 10-second run. That run sends requests to the base URL in the config, including the write and delete steps.
 
-Limits: the self-test checks that the scripts are generated, parse, and contain the expected calls. It does not run them on k6, Locust or JMeter. The generated Locust file needs Python 3.10+.
+Limits: the self-test checks that the scripts are generated, parse, and contain the expected calls. They have not been run on k6, Locust or JMeter. Values extracted from one response are not put into later requests for you (k6, Locust), and each `SKILL.md` ends with a list of known limits, such as OAuth2 in the JMeter plan and teardown calls without authentication.
 
 ## Review bot (optional)
 

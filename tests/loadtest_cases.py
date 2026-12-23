@@ -15,8 +15,8 @@ import xml.dom.minidom  # parses only plans this test just generated from its ow
 import zipfile
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENGINES = ("k6", "locust", "jmeter")
 SCRIPT_NAME = {"k6": "{name}.js", "locust": "locustfile.py", "jmeter": "{name}.jmx"}
+BARE = {"test_name": "bare-flow", "base_url": "https://api.example.com"}
 
 
 def skill_dir(engine):
@@ -25,7 +25,9 @@ def skill_dir(engine):
 
 def example_config(engine):
     with open(os.path.join(skill_dir(engine), "assets", "example-config.json"), encoding="utf-8") as handle:
-        return json.load(handle)
+        config = json.load(handle)
+    config["generated_at"] = "2026-01-01 00:00:00"  # fixed, so two runs of one config give the same script
+    return config
 
 
 def minimal_config(engine):
@@ -46,21 +48,20 @@ def minimal_config(engine):
 class Generated:
     """One generator run: the files it wrote and what it printed."""
 
-    def __init__(self, engine, config, validate=False, env=None):
-        self.engine = engine
+    def __init__(self, engine, config, env, validate=False):
         self.work = tempfile.mkdtemp(prefix="loadtest-selftest-")
         config_path = os.path.join(self.work, "config.json")
         with open(config_path, "w", encoding="utf-8") as handle:
             json.dump(config, handle, ensure_ascii=False)
         self.out = os.path.join(self.work, "out")
         generator = os.path.join(skill_dir(engine), "scripts", "generate_" + engine + ".py")
-        # cwd is the temporary directory: the generator must find its template from any directory.
-        # --no-validate: without it the generator would start Taurus, if installed, against base_url.
+        # --no-validate: without it the generator starts Taurus, if installed, against base_url.
         command = [sys.executable, generator, "--config", config_path, "--output", self.out]
         if not validate:
             command.append("--no-validate")
+        # cwd is the temporary directory: the generator must find its template from any directory.
         self.run = subprocess.run(command, cwd=self.work, env=env, capture_output=True, text=True, timeout=180)
-        name = config["test_name"]
+        name = config.get("test_name", "missing")
         self.script_path = os.path.join(self.out, name, SCRIPT_NAME[engine].format(name=name))
         self.zip_path = os.path.join(self.out, name + "_" + engine + ".zip")
         self.script = ""
@@ -75,25 +76,47 @@ class Generated:
 class GeneratorCase(unittest.TestCase):
     engine = None
     runs = {}
+    #: the login password as the script must read it: a reference to the environment, never a value
+    password_reference = None
+    #: other mentions of the variable's name that carry no value (k6: the hint in the login failure message)
+    password_mentions_elsewhere = 0
 
     @classmethod
     def setUpClass(cls):
         if cls.engine is None:
             raise unittest.SkipTest("base class")
+        # A stand-in bzt is first on PATH for every run of this class, so no case can start a real
+        # Taurus (which would send requests to base_url) even if --no-validate stopped working.
+        cls.fake_dir = tempfile.mkdtemp(prefix="loadtest-fake-bzt-")
+        cls.bzt_log = os.path.join(cls.fake_dir, "calls.log")
+        fake = os.path.join(cls.fake_dir, "bzt")
+        with open(fake, "w", encoding="utf-8") as handle:
+            handle.write('#!/bin/sh\necho "$@" >> "$FAKE_BZT_LOG"\n')
+        os.chmod(fake, 0o755)
+        cls.env = dict(os.environ, PATH=cls.fake_dir + os.pathsep + os.environ.get("PATH", ""), FAKE_BZT_LOG=cls.bzt_log)
         cls.runs = {
-            "example": Generated(cls.engine, example_config(cls.engine)),
-            "minimal": Generated(cls.engine, minimal_config(cls.engine)),
+            "example": Generated(cls.engine, example_config(cls.engine), cls.env),
+            "minimal": Generated(cls.engine, minimal_config(cls.engine), cls.env),
         }
 
     @classmethod
     def tearDownClass(cls):
         for run in cls.runs.values():
             run.cleanup()
+        shutil.rmtree(cls.fake_dir, ignore_errors=True)
+
+    def generate(self, config, validate=False):
+        run = Generated(self.engine, config, self.env, validate=validate)
+        self.addCleanup(run.cleanup)
+        return run
 
     def assert_generated(self, run):
         self.assertEqual(run.run.returncode, 0, run.run.stdout[-1500:] + run.run.stderr[-1500:])
         self.assertTrue(run.script, "no script at " + run.script_path)
         self.assertTrue(os.path.isfile(run.zip_path), "no package at " + run.zip_path)
+
+    def check_bare(self, script):
+        raise NotImplementedError
 
     def test_example_config_generates_script_and_package(self):
         run = self.runs["example"]
@@ -108,48 +131,69 @@ class GeneratorCase(unittest.TestCase):
         with zipfile.ZipFile(run.zip_path) as package:
             self.assertEqual(package.namelist(), [os.path.basename(run.script_path)])
 
-    def test_no_credential_value_in_script(self):
-        """Credentials are read from the environment (JMeter: properties), never written out."""
+    def test_password_is_read_from_the_environment_with_no_fallback_value(self):
         script = self.runs["example"].script
         self.assertTrue(script)
-        for name in ("AUTH_USERNAME", "AUTH_PASSWORD"):
-            self.assertIn(name, script)
-        self.assertNotRegex(script, r"(?i)(password|secret)\s*[:=]\s*['\"][A-Za-z0-9]{6,}['\"]")
+        self.assertIn(self.password_reference, script)
+        self.assertEqual(script.count("AUTH_PASSWORD"), 1 + self.password_mentions_elsewhere)
 
+    def test_config_with_only_name_and_url_gets_the_interactive_defaults(self):
+        """SKILL.md sends the agent to --config. Keys it leaves out get what the questions default to."""
+        run = self.generate(dict(BARE))
+        self.assert_generated(run)
+        self.check_bare(run.script)
+
+    def test_config_without_a_required_key_stops_with_a_message(self):
+        for missing in ("test_name", "base_url"):
+            config = dict(BARE)
+            del config[missing]
+            run = self.generate(config)
+            self.assertEqual(run.run.returncode, 2, run.run.stdout[-800:] + run.run.stderr[-800:])
+            self.assertIn(missing, run.run.stderr)
+            self.assertNotIn("Traceback", run.run.stderr)
+            self.assertFalse(os.path.exists(os.path.join(run.out, "bare-flow")), "wrote a script for an unusable config")
+
+    def test_lowercase_method_gives_the_same_script(self):
+        """'post' used to pass as a method but lose its request body."""
+        config = example_config(self.engine)
+        for step in config["business_flow"] + config["cleanup_steps"]:
+            step["method"] = step["method"].lower()
+        run = self.generate(config)
+        self.assert_generated(run)
+        self.assertEqual(run.script, self.runs["example"].script)
 
     def test_taurus_check_runs_by_default_and_not_with_no_validate(self):
-        """A stand-in bzt on PATH records its arguments: called once by default, never with --no-validate."""
-        fake_dir = tempfile.mkdtemp(prefix="loadtest-fake-bzt-")
-        self.addCleanup(shutil.rmtree, fake_dir, True)
-        log = os.path.join(fake_dir, "calls.log")
-        fake = os.path.join(fake_dir, "bzt")
-        with open(fake, "w", encoding="utf-8") as handle:
-            handle.write('#!/bin/sh\necho "$@" >> "$FAKE_BZT_LOG"\n')
-        os.chmod(fake, 0o755)
-        env = dict(os.environ, PATH=fake_dir + os.pathsep + os.environ.get("PATH", ""), FAKE_BZT_LOG=log)
-
-        skipped = Generated(self.engine, minimal_config(self.engine), validate=False, env=env)
-        self.addCleanup(skipped.cleanup)
+        """The stand-in bzt records its arguments: never called with --no-validate, once without."""
+        skipped = self.generate(minimal_config(self.engine))
         self.assert_generated(skipped)
-        self.assertFalse(os.path.exists(log), "bzt was started despite --no-validate")
+        self.assertFalse(os.path.exists(self.bzt_log), "bzt was started despite --no-validate")
 
-        checked = Generated(self.engine, minimal_config(self.engine), validate=True, env=env)
-        self.addCleanup(checked.cleanup)
+        checked = self.generate(minimal_config(self.engine), validate=True)
         self.assert_generated(checked)
-        with open(log, encoding="utf-8") as handle:
+        with open(self.bzt_log, encoding="utf-8") as handle:
             calls = handle.read().splitlines()
+        os.remove(self.bzt_log)
         self.assertEqual(len(calls), 1, calls)
         self.assertIn(os.path.basename(checked.script_path), calls[0])
 
 
 class K6Case(GeneratorCase):
     engine = "k6"
+    password_reference = "password: __ENV.AUTH_PASSWORD,"
+    password_mentions_elsewhere = 1
+
+    def check_bare(self, script):
+        self.assertIn("{ duration: '30s',      target: 100 },", script)
+        self.assertIn("'http_req_duration':       ['p(95)<2000'],", script)
+        self.assertIn("const COMMON_HEADERS = {};", script)
+        self.assertEqual(re.findall(r"http\.request\(\s*'(\w+)',\s*buildUrl\('([^']+)'\)", script), [("GET", "/")])
+        self.assertNotIn("export function teardown", script)
 
     def test_script_parses_as_javascript_module(self):
         node = shutil.which("node")
         if not node:
             self.skipTest("node not found")
-        for run in self.runs.values():
+        for run in list(self.runs.values()) + [self.generate(dict(BARE))]:
             self.assert_generated(run)
             module = os.path.join(run.work, "check.mjs")
             shutil.copyfile(run.script_path, module)
@@ -195,6 +239,15 @@ class K6Case(GeneratorCase):
 
 class LocustCase(GeneratorCase):
     engine = "locust"
+    password_reference = '"password": os.environ.get("AUTH_PASSWORD", ""),'
+
+    def check_bare(self, script):
+        compile(script, "locustfile.py", "exec")
+        self.assertIn("wait_time = between(1, 3)", script)
+        self.assertEqual(len(re.findall(r"^    @task$", script, re.MULTILINE)), 1)
+        self.assertIn('_build_url("/")', script)
+        self.assertIn("class BareFlowUser(HttpUser)", script)
+        self.assertNotIn("def on_test_stop", script)
 
     def test_script_compiles(self):
         for run in self.runs.values():
@@ -209,9 +262,41 @@ class LocustCase(GeneratorCase):
         self.assertIn('"version": "v1"', script)
         self.assertIn("class ShopOrderFlowUser(HttpUser)", script)
 
+    def test_every_step_sends_the_token(self):
+        script = self.runs["example"].script
+        self.assertTrue(script)
+        self.assertIn('self._auth_headers = _build_headers({"Authorization": "Bearer " + token})', script)
+        calls = re.findall(r"with self\.client\.(\w+)\((.*?)\) as resp:", script, re.DOTALL)
+        self.assertEqual([method for method, _ in calls], ["get", "post", "delete"])
+        for method, arguments in calls:
+            self.assertIn("headers=self._auth_headers,", arguments, method)
+
 
 class JMeterCase(GeneratorCase):
     engine = "jmeter"
+    password_reference = '"password":"${__P(AUTH_PASSWORD,)}"'
+
+    @staticmethod
+    def samplers(script):
+        plan = xml.dom.minidom.parseString(script.encode("utf-8"))
+        props = {}
+        for sampler in plan.getElementsByTagName("HTTPSamplerProxy"):
+            props[sampler.getAttribute("testname")] = {
+                node.getAttribute("name"): "".join(child.data for child in node.childNodes if child.nodeType == child.TEXT_NODE)
+                for node in sampler.getElementsByTagName("stringProp")
+            }
+        return plan, props
+
+    def check_bare(self, script):
+        plan, props = self.samplers(script)
+        self.assertEqual(len(props), 1)
+        (sampler,) = props.values()
+        self.assertEqual((sampler["HTTPSampler.method"], sampler["HTTPSampler.path"]), ("GET", "/"))
+        integers = {node.getAttribute("name"): node.firstChild.data for node in plan.getElementsByTagName("integerProp")}
+        self.assertEqual(integers["ThreadGroup.num_threads"], "100")
+        self.assertEqual(integers["ThreadGroup.ramp_time"], "30")
+        self.assertIn('<stringProp name="ConstantTimer.delay">1000</stringProp>', script)
+        self.assertIn('<stringProp name="HTTPSampler.domain">api.example.com</stringProp>', script)
 
     def test_plan_is_well_formed_xml(self):
         for run in self.runs.values():
@@ -221,14 +306,7 @@ class JMeterCase(GeneratorCase):
     def test_samplers_and_query_params(self):
         run = self.runs["example"]
         self.assert_generated(run)
-        plan = xml.dom.minidom.parseString(run.script.encode("utf-8"))
-        props = {}
-        for sampler in plan.getElementsByTagName("HTTPSamplerProxy"):
-            values = {
-                node.getAttribute("name"): "".join(child.data for child in node.childNodes if child.nodeType == child.TEXT_NODE)
-                for node in sampler.getElementsByTagName("stringProp")
-            }
-            props[sampler.getAttribute("testname")] = values
+        _, props = self.samplers(run.script)
         self.assertEqual(props["list products"]["HTTPSampler.path"], "/api/products?locale=ko&version=v1")
         self.assertEqual(props["list products"]["HTTPSampler.method"], "GET")
         self.assertEqual(props["create order"]["HTTPSampler.method"], "POST")
@@ -238,6 +316,7 @@ class JMeterCase(GeneratorCase):
 
 
 def load_tests(loader, tests, pattern):
+    del tests, pattern  # the abstract GeneratorCase must not be collected on its own
     suite = unittest.TestSuite()
     for case in (K6Case, LocustCase, JMeterCase):
         suite.addTests(loader.loadTestsFromTestCase(case))

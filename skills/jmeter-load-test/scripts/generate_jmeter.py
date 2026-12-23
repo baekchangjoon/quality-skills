@@ -10,6 +10,7 @@ Usage:
 """
 
 import argparse
+import copy
 import json
 import os
 import shutil
@@ -236,6 +237,36 @@ def collect_cleanup_info() -> dict:
     return cfg
 
 
+# Defaults for a config file that leaves keys out. Same values as the questions in interactive mode.
+CONFIG_DEFAULTS = {
+    "common_headers": {}, "common_query_params": {}, "default_body": None,
+    "num_threads": 100, "ramp_time": 30, "loop_count": -1, "duration": 300, "p95_threshold": 2000,
+    "auth_type": "none", "use_test_data": False, "cleanup_enabled": False,
+}
+DEFAULT_STEP = {"name": "API 호출", "method": "GET", "endpoint": "/", "expected_status": "200", "think_time_ms": 1000}
+
+
+def complete_config(config: dict) -> dict:
+    """Check the required keys of a config file and fill in the ones it leaves out."""
+    missing = [key for key in ("test_name", "base_url") if not config.get(key)]
+    if missing:
+        print(f"설정 파일에 필수 키가 없습니다: {', '.join(missing)}", file=sys.stderr)
+        sys.exit(2)
+    for key, value in CONFIG_DEFAULTS.items():
+        config.setdefault(key, copy.deepcopy(value))
+    if not config.get("business_flow"):
+        config["business_flow"] = [dict(DEFAULT_STEP)]
+    for step in config["business_flow"]:
+        step["method"] = str(step.get("method") or "GET").upper()
+        step.setdefault("expected_status", DEFAULT_STEP["expected_status"])
+        step.setdefault("think_time_ms", DEFAULT_STEP["think_time_ms"])
+    if config["cleanup_enabled"]:
+        config.setdefault("cleanup_description", "")
+        for step in config.setdefault("cleanup_steps", []):
+            step["method"] = str(step.get("method") or "DELETE").upper()
+    return config
+
+
 def generate_script(config: dict) -> str:
     env = Environment(
         loader=FileSystemLoader(str(TEMPLATE_DIR)),
@@ -350,6 +381,7 @@ def main():
         config_path.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"\n  ✓ 설정 저장: {config_path}")
 
+    config = complete_config(config)
     if "generated_at" not in config:
         config["generated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
