@@ -36,7 +36,7 @@
     }
   ],
   "confirm_env": {
-    "copy": "/private/tmp/claude-501/s/861377274125/scratchpad/eval/work/c.fMvmwQ/judge-confirm",
+    "copy": "<scratch>/eval/work/c.fMvmwQ/judge-confirm",
     "port": 18431,
     "pgids": [
       39025,

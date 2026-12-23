@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 export JAVA_HOME=$(/usr/libexec/java_home -v 21); export PATH="$JAVA_HOME/bin:$PATH"
-S=/private/tmp/claude-501/s/861377274125/scratchpad
+S=<scratch>
 repo=$S/targets/spring-petclinic
 W=$S/eval/work
 copy="$(mktemp -d "$S/eval/work/c.XXXXXX")/judge-confirm"
