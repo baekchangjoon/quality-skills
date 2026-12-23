@@ -194,6 +194,30 @@ class GeneratorCase(unittest.TestCase):
 
     #: how the script reads a token at the default path
     default_token_path = None
+    #: config changes this engine must refuse, each with a word its message must contain
+    refused_values = ()
+
+    def test_values_that_would_break_out_of_the_script_are_refused(self):
+        """Config values go into the script as text. Ones that could end a string, start code or leave the folder stop the run."""
+        step = {"name": "one", "method": "GET", "endpoint": "/x"}
+        cases = [
+            ({"business_flow": [dict(step, method="TRACE")]}, "method"),
+            ({"test_name": "../escape"}, "test_name"),
+            ({"test_name": "a/b"}, "test_name"),
+            ({"use_test_data": True, "csv_columns": "a,b", "test_data_file": "../../escape.csv"}, "test_data_file"),
+            ({"business_flow": [dict(step, name="two\nlines")]}, "business_flow[1].name"),
+            ({"auth_type": "oauth2", "token_url": "https://auth.example.com/t", "client_id_env": "A;evil()"}, "client_id_env"),
+        ] + list(self.refused_values)
+        for extra, named in cases:
+            with self.subTest(extra=extra):
+                run = self.generate(dict(BARE, **extra))
+                self.assertEqual(run.run.returncode, 2, run.run.stdout[-800:] + run.run.stderr[-800:])
+                self.assertIn(named, run.run.stderr)
+                self.assertNotIn("Traceback", run.run.stderr)
+                self.assertFalse(os.path.exists(os.path.join(run.out, extra.get("test_name", "bare-flow"))))
+                # nothing was written next to the config or inside the (possibly created, empty) output folder
+                self.assertLessEqual(set(os.listdir(run.work)), {"config.json", "out"})
+                self.assertEqual(os.listdir(run.out) if os.path.isdir(run.out) else [], [])
 
     def test_lowercase_method_gives_the_same_script(self):
         """'post' used to pass as a method but lose its request body."""
@@ -221,6 +245,11 @@ class GeneratorCase(unittest.TestCase):
 
 class K6Case(GeneratorCase):
     engine = "k6"
+    refused_values = (
+        ({"business_flow": [dict({"name": "one", "method": "GET", "endpoint": "/x"}, name="customer's order")]}, "business_flow[1].name"),
+        ({"cleanup_enabled": True, "cleanup_description": "${evil()}", "cleanup_steps": []}, "cleanup_description"),
+        ({"common_headers": {"X-A": "a\\"}}, "common_headers.X-A"),
+    )
     default_token_path = "res.json('token')"
     password_reference = "password: __ENV.AUTH_PASSWORD,"
     password_mentions_elsewhere = 1
@@ -282,6 +311,11 @@ class K6Case(GeneratorCase):
 
 class LocustCase(GeneratorCase):
     engine = "locust"
+    refused_values = (
+        ({"business_flow": [dict({"name": "one", "method": "GET", "endpoint": "/x"}, name="x(self=print(1)):#")]}, "business_flow[1].name"),
+        ({"cleanup_enabled": True, "cleanup_steps": [{"name": "c", "endpoint": "/a{__import__('os')}"}]}, "cleanup_steps[1].endpoint"),
+        ({"common_headers": {"X-A": 'a"b'}}, "common_headers.X-A"),
+    )
     default_token_path = 'keys = "token".split(".")'
     password_reference = '"password": os.environ.get("AUTH_PASSWORD", ""),'
 
@@ -318,6 +352,21 @@ class LocustCase(GeneratorCase):
 
 class JMeterCase(GeneratorCase):
     engine = "jmeter"
+    refused_values = (
+        ({"business_flow": [dict({"name": "one", "method": "GET", "endpoint": "/x"}, endpoint="/x?a=${__groovy(1)}")]}, "business_flow[1].endpoint"),
+        ({"business_flow": [dict({"name": "one", "method": "GET", "endpoint": "/x"}, method="POST", body='{"at": "${__time()}"}')]}, "business_flow[1].body"),
+        ({"business_flow": [dict({"name": "one", "method": "GET", "endpoint": "/x"}, name="a<b")]}, "business_flow[1].name"),
+        ({"common_headers": {"X-A": "a&b"}}, "common_headers.X-A"),
+    )
+
+    def test_variable_reference_and_object_body_are_kept(self):
+        """${name} is how a JMeter step uses a value an earlier step extracted. An object body is written as JSON."""
+        flow = [{"name": "read", "method": "PUT", "endpoint": "/orders/${orderId}", "body": {"gift": True, "note": None}}]
+        run = self.generate(dict(BARE, business_flow=flow))
+        self.assert_generated(run)
+        _, props = self.samplers(run.script)
+        self.assertEqual(props["read"]["HTTPSampler.path"], "/orders/${orderId}")
+        self.assertEqual(json.loads(props["read"]["Argument.value"]), {"gift": True, "note": None})
     default_token_path = '<stringProp name="JSONPathExtractor.jsonPathExprs">$.token</stringProp>'
     password_reference = '"password":"${__P(AUTH_PASSWORD,)}"'
 

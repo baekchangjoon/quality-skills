@@ -13,6 +13,7 @@ import argparse
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -264,6 +265,14 @@ DEFAULT_STEP = {"name": "API 호출", "method": "GET", "endpoint": "/", "expecte
 
 
 AUTH_TYPES = ("none", "jwt", "api_key", "basic", "oauth2")
+METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+# Config values are written into the generated script as text, without escaping. These checks
+# refuse the values that could end a string, be run as code, or name a file outside the output folder.
+NAME_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
+ENV_NAME_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+STEP_NAME_PATTERN = re.compile(r"[\w -]+")
+FORBIDDEN = ("'", "`", "\\", "${")
+BODY_KEYS = ("body", "default_body")  # request bodies are serialized by the template, not pasted in
 
 
 def _stop(message: str) -> None:
@@ -274,8 +283,42 @@ def _stop(message: str) -> None:
 def _complete_step(step: dict, where: str, default_method: str) -> None:
     if not step.get("endpoint"):
         _stop(f"{where}.endpoint 가 없습니다")
-    step.setdefault("name", step["endpoint"])
+    step.setdefault("name", "step " + re.sub(r"\D", "", where))
     step["method"] = str(step.get("method") or default_method).upper()
+    if step["method"] not in METHODS:
+        _stop(f"{where}.method 는 {', '.join(METHODS)} 중 하나여야 합니다: {step['method']}")
+
+
+def _strings(value, where: str):
+    """Every key and string value in a config, with its place. Request bodies are left out."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            place = f"{where}.{key}" if where else str(key)
+            yield place, str(key)
+            if key not in BODY_KEYS:
+                yield from _strings(item, place)
+    elif isinstance(value, list):
+        for number, item in enumerate(value, 1):
+            yield from _strings(item, f"{where}[{number}]")
+    elif isinstance(value, str):
+        yield where, value
+
+
+def _check_values(config: dict) -> None:
+    if not NAME_PATTERN.fullmatch(str(config["test_name"])):
+        _stop("test_name: 영문자로 시작하고 영문자, 숫자, 밑줄, 하이픈만 쓸 수 있습니다 (파일과 폴더 이름이 됩니다)")
+    data_file = config.get("test_data_file")
+    if data_file is not None and (os.path.basename(str(data_file)) != data_file or data_file in (".", "..") or "\\" in data_file):
+        _stop("test_data_file: 폴더 없이 파일 이름만 쓸 수 있습니다")
+    for key in ("client_id_env", "client_secret_env"):
+        if key in config and not ENV_NAME_PATTERN.fullmatch(str(config[key])):
+            _stop(f"{key}: 환경변수 이름이어야 합니다")
+    for where, text in _strings(config, ""):
+        if any(ord(char) < 32 or ord(char) == 127 for char in text):
+            _stop(f"{where}: 줄바꿈이나 제어 문자는 쓸 수 없습니다")
+        for bad in FORBIDDEN:
+            if bad in text:
+                _stop(f"{where}: {bad} 는 쓸 수 없습니다. 생성되는 스크립트에서 문자열을 끝내거나 코드로 실행될 수 있습니다")
 
 
 def complete_config(config: dict) -> dict:
@@ -321,6 +364,7 @@ def complete_config(config: dict) -> dict:
         config.setdefault("cleanup_description", "")
         for number, step in enumerate(config.setdefault("cleanup_steps", []), 1):
             _complete_step(step, f"cleanup_steps[{number}]", "DELETE")
+    _check_values(config)
     return config
 
 
