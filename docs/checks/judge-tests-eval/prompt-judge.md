@@ -29,3 +29,5 @@ python3 skills/judge-tests/scripts/judge_report.py <run1> <run2> <run3> \
 | `<대상>-haiku-run1.json` | haiku, 스킬을 준 실행 한 번 |
 | `profile-check-run.json` | REQ-025. `tests/judge-fixtures/repo` 사본에서 REST Assured 테스트 하나와 단위 테스트 하나를 범위로 준 실행 |
 | `baseline-<모델>-<대상>.md` | 스킬 없이 돌린 결과 |
+| `score.py` | 합친 결과를 기준 13개와 대조한다. `python3 score.py <대상> <merged.json>` |
+| `spring-petclinic-confirm.json`, `confirm-logs/` | 확인 모드의 결과와, 에이전트가 쓴 실행 스크립트, 결함 전후의 테스트 로그 |
