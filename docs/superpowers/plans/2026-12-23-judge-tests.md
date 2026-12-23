@@ -6,7 +6,7 @@
 
 **Architecture:** 스킬은 문서 셋(`SKILL.md`, REST Assured 프로필, 확인 모드)과 스크립트 하나(`judge_report.py`)다. 판정은 모델이 하고, 스크립트는 인용한 줄이 실제로 있는지 확인하고 여러 실행을 합쳐 보고서를 만든다. 스크립트는 판정 내용에 관여하지 않고 지적을 이유로 실패하지 않는다.
 
-**Tech Stack:** Python 3 표준 라이브러리, bash, `unittest`. 새 의존성은 없다.
+**Tech Stack:** Python 3.8 이상의 표준 라이브러리, bash, `unittest`. 새 의존성은 없다. 아래 Interfaces의 타입 표기는 설명용이고 코드에 그대로 쓰라는 뜻이 아니다.
 
 **Spec:** `docs/superpowers/specs/2026-12-23-judge-tests-design.md`
 **Requirements:** `docs/superpowers/requirements/2026-12-23-judge-tests-requirements.md`
@@ -16,7 +16,8 @@
 - `judge_report.py`와 이 스킬의 시험 파일(`tests/test_judge_*.py`, `tests/judge_e2e_cases.py`)은 Python 3 표준 라이브러리만 import한다. CI의 `selftest` job은 아무것도 설치하지 않는다. 네트워크를 쓰지 않는다.
 - `SKILL.md` 본문과 `references/`는 한국어, 머리말 `description`은 영어(1024자 이하)다. `README.md`는 영어 그대로 둔다.
 - 스크립트의 종료 코드는 0(보고서를 만듦)과 2(입력을 읽지 못함, 판정된 테스트 0개, 사용법 오류)뿐이다. 지적을 이유로 실패하지 않는다.
-- 스크립트는 `--root` 밖의 파일을 열지 않는다.
+- 스크립트는 실행 결과가 가리키는 저장소 경로(`file`, `evidence.file`, `product.file`, `scope.files`)와 `--product-root`를 `--root` 안으로 제한하고, 밖을 가리키면 열지 않는다. 명령줄로 받은 실행 결과 파일과 `--out-json`·`--out-md`의 출력 경로는 부르는 쪽이 정하는 것이라 이 제한의 대상이 아니다.
+- 스크립트는 Python 3.8 이상에서 돈다. `X | Y` 타입 표기 같은 3.10 이상의 문법을 실행 시점에 쓰지 않는다. 표준 라이브러리만 쓰는지는 허용 목록과 비교해 확인한다(`sys.stdlib_module_names`는 3.10 이상에만 있다). 이 컴퓨터의 `python3`은 3.9다.
 - 판정 모드는 대상 저장소를 바꾸지 않는다. 확인 모드는 사본에서만 제품 코드를 바꾼다.
 - 기존 시험(`bash tests/selftest.sh`, `python3 -m unittest discover -s tests -p 'test_*.py'`)이 그대로 통과해야 한다.
 - 커밋은 작업 브랜치 `worktree-feat-judge-tests`에만 한다. 커밋 메시지는 영어 관례를 따른다.
@@ -185,19 +186,20 @@ git commit -m "test(judge-tests): add acceptance cases and fixture repo (red)"
 
 **Interfaces:**
 - Produces (모두 `judge_report.py`의 모듈 함수):
-  - `extract_json(text: str) -> dict`: ```` ```json ```` 블록이 있으면 그 안을, 없으면 전체를 읽는다. 객체가 아니거나 `tests`가 리스트가 아니면 `ValueError`.
+  - `extract_json(text: str) -> dict`: ```` ```json ```` 블록이 있으면 그 안을, 없으면 전체를 읽는다. 객체가 아니거나, `tests`가 리스트가 아니거나, `scope.files`가 문자열의 리스트가 아니면 `ValueError`.
   - `VERDICTS = ("guards", "does-not-guard", "untestable", "cannot-judge")`, `KINDS`(설계 5.5의 여덟 값), `CONFIRM_STATUSES = ("confirmed", "refuted", "inconclusive", "not-run")`, `LINE_SLACK = 2`, `TEST_DIR_NAMES = {"test", "tests", "it", "integrationTest", "testFixtures"}`.
-  - `validate_entry(entry: object) -> str | None`: 형식이 맞으면 `None`, 아니면 한국어 이유. 모르는 `kind`는 여기서 `other`로 바꾼다. 빈 글(공백만)은 틀린 것으로 본다.
+  - `validate_entry(entry: object) -> str | None`: 형식이 맞으면 `None`, 아니면 한국어 이유. 모르는 `kind`는 여기서 `other`로 바꾼다. 필수인 글과 `evidence.text`·`product.text`는 공백만이면 틀린 것이다(`confirmation.command`, `note`는 비어도 된다). 줄 번호는 `isinstance(x, int) and not isinstance(x, bool) and x >= 1`이다.
   - `normalize_path(path: str) -> str`: `./` 접두와 역슬래시를 정리한 POSIX 상대 경로.
   - `inside_root(root: str, relative: str) -> str | None`: 상대 경로이고 풀어 쓴 결과가 `root` 안이면 절대 경로, 아니면 `None`. 심볼릭 링크는 `os.path.realpath`로 푼다.
+  - `read_lines(root: str, relative: str) -> list[str] | None`: 저장소의 파일을 읽는 유일한 함수. `inside_root`가 `None`이면 열지 않고 `None`을 돌려준다. 파일이 없어도 `None`이다.
   - `find_test_methods(source: str, extension: str) -> list[tuple[str, int]] | None`: `(메서드 이름, 선언 줄)`. 표에 없는 확장자면 `None`.
   - `is_test_code(path: str, scope_files: set[str], product_roots: list[str]) -> bool`: `scope_files`에 있으면 항상 참. `product_roots`가 비어 있으면 경로의 폴더 이름이 `TEST_DIR_NAMES`에 있는지로, 비어 있지 않으면 어느 `product_roots` 안에도 없는지로 가른다.
   - `method_name(test: str) -> str`: 마지막 `.` 뒤. `.`이 없으면 전체.
   - `matches_line(lines: list[str], line: int, text: str) -> int | None`: 맞는 줄 번호. 찾는 순서는 `line`, `line - 1`, `line + 1`, `line - 2`, `line + 2`.
-  - `verify_run(run: dict, root: str, product_roots: list[str]) -> tuple[list[dict], list[dict]]`: `(검증을 거친 항목들, dropped)`. 근거 불일치인 `does-not-guard`와 `untestable`은 `verdict`를 `cannot-judge`로, `why`를 `근거 불일치: <무엇이>`로 바꿔 항목에 남기고 `dropped`에도 넣는다.
+  - `verify_run(run: dict, root: str, product_roots: list[str]) -> tuple[list[dict], list[dict]]`: `(검증을 거친 항목들, dropped)`. 근거 불일치인 `does-not-guard`와 `untestable`은 `verdict`를 `cannot-judge`로, `why`를 `근거 불일치: <무엇이>`로 바꿔 항목에 남기고 `dropped`에도 넣는다. 저장소 밖을 가리키는 `file`, `evidence.file`, `product.file`은 파일을 열기 전에 걸러 항목째 버린다(이유 `저장소 밖의 경로`). `find_test_methods`가 `None`인 확장자에서는 메서드 이름이 파일에 나오는지만 보고 `line`은 그대로 둔다.
 - `dropped` 항목의 모양: `{"run": 1, "file": ..., "test": ..., "reason": ...}`. `run`은 명령줄에서의 순서(1부터)다.
 
-`find_test_methods`의 Java 처리는 정규식 하나로 되지 않는다. 순서는 다음과 같다. 주석(`//`, `/* */`)과 문자열·문자 리터럴의 내용을 줄 수를 유지한 채 공백으로 바꾼다. 그 글에서 테스트 애노테이션(`@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate`, 단어 경계 필요, 앞에 패키지 이름이 붙어도 됨)을 찾는다. 그 뒤로 이어지는 애노테이션들(괄호의 짝을 맞춰 건너뜀)과 수식어를 건너뛰고, 처음 나오는 `이름(`의 이름과 그 줄을 낸다. 선언 줄은 메서드 이름이 있는 줄이다.
+`find_test_methods`의 Java 처리는 정규식 하나로 되지 않는다. 순서는 다음과 같다. 주석(`//`, `/* */`)과 문자열·문자 리터럴의 내용을 줄 수를 유지한 채 공백으로 바꾼다. 그 글에서 테스트 애노테이션(`@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate`, 단어 경계 필요, 앞에 패키지 이름이 붙어도 됨)을 찾는다. 그 애노테이션 자신의 괄호(`@ParameterizedTest(name = "a={0}")`)와 그 뒤로 이어지는 애노테이션들을 괄호의 짝을 맞춰 건너뛰고, 수식어·제네릭·반환 타입을 지나 처음 나오는 `이름(`의 이름과 그 줄을 낸다. 지우는 리터럴에는 텍스트 블록(`"""..."""`)도 든다. 선언 줄은 메서드 이름이 있는 줄이다.
 
 - [ ] **Step 1: 단위 시험을 쓴다.** `tests/test_judge_report.py`에 `sys.path`로 스크립트 폴더를 더해 import한다(`tests/test_semgrep_gate.py`와 같은 방식).
 
@@ -236,6 +238,11 @@ def test_matches_line_order(self):
     self.assertEqual(jr.matches_line(lines, 3, "same"), 2)   # 위쪽이 먼저
     self.assertIsNone(jr.matches_line(lines, 3, "nope"))
 
+def test_req_026_never_opens_outside_root(self):
+    # builtins.open을 감싸 열린 경로를 모은 뒤, product.file / evidence.file / scope.files에
+    # 절대 경로, `..` 경로, 밖을 가리키는 심볼릭 링크를 댄 실행 결과로 verify_run과 find_missing을 부른다.
+    # 모은 경로 가운데 root(realpath) 밖의 것이 하나도 없어야 한다.
+
 def test_blank_evidence_is_invalid(self):          # Review Focus 2
     entry = good_entry("does-not-guard")
     entry["evidence"]["text"] = "   "
@@ -249,7 +256,7 @@ def test_req_016_stdlib_only(self):
     tree = ast.parse(open(SCRIPT, encoding="utf-8").read())
     modules = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     modules |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
-    self.assertEqual(modules - set(sys.stdlib_module_names), set())
+    self.assertEqual(modules - {"argparse", "json", "os", "re", "sys"}, set())
     # 같은 확인을 tests/test_judge_report.py, tests/test_judge_skill_files.py, tests/judge_e2e_cases.py에도 한다(`judge_report`는 허용).
 ```
 
@@ -288,7 +295,7 @@ git commit -m "feat(judge-tests): add judge_report.py parsing, validation and ev
 **Interfaces:**
 - Consumes: Task 2의 `verify_run`, `find_test_methods`, `normalize_path`, `inside_root`.
 - Produces:
-  - `merge_runs(verified: list[list[dict]], min_agree: int) -> tuple[list[dict], list[dict], list[dict]]`: `(tests, disputed, dropped)`. `tests`의 항목에는 `agree`(`"2/3"`)가 붙는다. `disputed` 항목은 `{"file", "test", "votes": [{"run": 1, "verdict": "guards"}, ...]}`. 정렬은 `(file, line, test)`.
+  - `merge_runs(verified: list[list[dict]], min_agree: int) -> tuple[list[dict], list[dict]]`: `(tests, disputed)`. 한 실행 안의 중복은 `verify_run`이 먼저 걸러 `dropped`에 넣는다. `tests`의 항목에는 `agree`(`"2/3"`)가 붙는다. `disputed` 항목은 `{"file", "test", "line", "votes": [{"run": 1, "verdict": "guards"}, ...]}`. `unread`는 `{file, reason}` 모양인 것만 남기고, 경로를 정리하고, 같은 파일은 첫 이유만 남기고, 파일 이름으로 정렬한다. 정렬은 `(file, line, test)`.
   - `find_missing(scope_files: list[str], root: str, judged: set[tuple[str, str]]) -> tuple[list[dict], list[dict]]`: `(missing, unchecked_files)`. `missing` 항목은 `{"file", "test", "line"}`, `unchecked_files` 항목은 `{"file", "reason"}`(이유는 `모르는 확장자`, `저장소 밖의 경로`, `파일 없음`). `judged`는 `tests`, `disputed`, `refuted`의 `(file, 메서드 이름)`이다. `unread`에 있고 `judged`에 그 파일의 항목이 하나도 없는 파일은 건너뛴다(`find_missing`에 `unread_files: set[str]` 인자를 더한다).
   - `build_report(runs: list[dict], root: str, min_agree: int, product_roots: list[str]) -> dict`: 최종 JSON. 키는 `skill`, `mode`, `profile`, `scope`, `summary`, `tests`, `refuted`, `disputed`, `missing`, `dropped`, `unread`, `unchecked_files`. `summary`는 `{"runs": n, "min_agree": k, "guards": .., "does-not-guard": .., "untestable": .., "cannot-judge": .., "refuted": .., "disputed": .., "missing": .., "dropped": ..}`.
   - `main`의 옵션: `--root`(기본 `.`), `--min-agree`(기본 실행 수), `--out-json`, `--out-md`(Task 4), `--format {json,markdown}`, `--product-root`(여러 번), `--allow-empty`.
@@ -301,9 +308,9 @@ git commit -m "feat(judge-tests): add judge_report.py parsing, validation and ev
 
 ```python
 def test_path_spelling_merges(self):                # Review Focus 3
-    a = verified("guards"); b = verified("guards"); b[0]["file"] = "./" + b[0]["file"]
-    tests, disputed, _ = jr.merge_runs([[jr_normalized(a[0])], [jr_normalized(b[0])]], 2)
-    self.assertEqual((len(tests), len(disputed)), (1, 0))
+    a = raw_run("guards"); b = raw_run("guards"); b["tests"][0]["file"] = "./" + b["tests"][0]["file"]
+    report = jr.build_report([a, b], ROOT, 2, [])
+    self.assertEqual((len(report["tests"]), len(report["disputed"])), (1, 0))
 
 def test_same_method_name_in_two_files(self):       # Review Focus 5
     a = verified("guards"); b = verified("does-not-guard"); b[0]["file"] = "src/test/java/api/OtherIT.java"
@@ -315,7 +322,7 @@ def test_min_agree_out_of_range(self):              # Review Focus 4
         self.assertEqual(run_main([RUN_A, RUN_B, "--min-agree", value]), 2)
 ```
 
-경로 정리는 `verify_run`이 한다. `test_path_spelling_merges`의 `jr_normalized`는 시험 안에서 `normalize_path`를 적용하는 도우미다.
+경로 정리는 `verify_run`이 한다. `test_path_spelling_merges`는 정리하지 않은 입력을 `build_report`에 그대로 준다.
 
 - [ ] **Step 2: 실패를 확인한다.**
 
@@ -514,7 +521,7 @@ Expected: `FileNotFoundError` (SKILL.md 없음)
   1. 머리말: `name`, `description`(영어, "Use when ..."으로 시작, 언제 쓰는지만), `compatibility`, `metadata`(저장소의 다른 스킬과 같은 키).
   2. 한 문단: 무엇을 판정하는가. 판정 기준 한 문장.
   3. 모드 고르기: 판정 모드(기본, 읽기 전용), 확인 모드(`references/confirm-mode.md`).
-  4. 프로필 고르기: 표 한 줄(`restassured-blackbox` → `references/profile-restassured.md`). 프로필이 없는 파일은 `unread`에 "프로필 없음".
+  4. 프로필 고르기: 표 한 줄(`restassured-blackbox` → `references/profile-restassured.md`). 프로필이 없는 파일은 `unread`에 "프로필 없음"으로 적고 `scope.files`에는 넣지 않는다.
   5. 판정 절차: 설계 5.3의 일곱 단계. 판정은 테스트가 말하는 것(이름, 설명)을 기준으로 한다는 것과, 오류 테스트의 기준은 "그 규칙을 지워도 이 입력이 다른 규칙에 걸려 같은 응답이 나오는가"라는 것을 분명히 적는다.
   6. 판정 네 가지의 뜻과 가르는 기준(표).
   7. 지적하지 않는 것(공통).
@@ -595,7 +602,7 @@ git commit -m "docs(judge-tests): record judge-mode runs on the round-3 targets"
 
 - [ ] **Step 1: 확인할 판정을 고른다.** Task 7의 spring-petclinic 합친 결과에서 `WebFlowIT.updateOwnerRedirectsAndPersists` 항목 하나만 든 JSON을 만든다.
 
-- [ ] **Step 2: 실행 전 상태를 적는다.** 대상 사본에서 `git status --porcelain`, `git worktree list`, 그리고 `pgrep -fl "spring-petclinic"`의 출력.
+- [ ] **Step 2: 실행 전 상태를 적는다.** 대상 사본에서 `git status --porcelain`과 `git worktree list`의 출력.
 
 - [ ] **Step 3: 확인 프롬프트로 하위 에이전트를 한 번 돌린다.**
 
@@ -606,9 +613,9 @@ git commit -m "docs(judge-tests): record judge-mode runs on the round-3 targets"
 결과 JSON은 <출력 경로>에 쓰고, 응답으로는 항목별 status만 알려 달라.
 ```
 
-- [ ] **Step 4: 결과를 확인한다.** `confirmation.status == "confirmed"`이고 `note`에 결함이 밖에서 보인다는 것을 확인한 요청과 응답이 있다. 실행 뒤 `git status --porcelain`이 Step 2와 같고, `git worktree list`에 새 항목이 없고, Step 2에 없던 프로세스가 `pgrep`에 없다.
+- [ ] **Step 4: 결과를 확인한다.** `confirmation.status == "confirmed"`이고 `note`에 결함이 밖에서 보인다는 것을 확인한 요청과 응답이 있다. 결과 JSON의 `confirm_env`에 사본의 절대 경로, 쓴 포트, 띄운 프로세스 그룹 번호들이 적혀 있다. 그 기록으로 확인한다: 그 사본 경로가 디스크에도 `git worktree list`에도 없고, 적힌 프로세스 그룹마다 `pgrep -g <번호>`가 비어 있고, 그 포트를 듣는 프로세스가 없고(`lsof -nP -iTCP:<포트> -sTCP:LISTEN`), `git status --porcelain`이 Step 2와 같다.
 
-- [ ] **Step 5: 남은 것이 있으면 이 확인이 만든 것만 정리한다.** 적어 둔 PID와 사본 경로만 대상으로 한다. 남았다는 사실은 결과 문서에 적고, 확인 모드 문서의 정리 단계를 고친 뒤 한 번 다시 돌린다.
+- [ ] **Step 5: 남은 것이 있으면 이 확인이 만든 것만 정리한다.** `confirm_env`에 적힌 프로세스 그룹과 사본 경로만 대상으로 한다. 이름으로 프로세스를 찾아 종료하지 않는다. 남았다는 사실은 결과 문서에 적고, 확인 모드 문서의 정리 단계를 고친 뒤 한 번 다시 돌린다.
 
 - [ ] **Step 6: 빌드할 수 없었으면** 그 사실과 이유(명령과 오류)를 적고 REQ-024를 🟡로 둔다. 통과로 세지 않는다.
 

@@ -39,7 +39,7 @@
 ## 3. 제약
 
 - 판정 모드는 읽기 전용이다. 대상 저장소의 파일을 바꾸지 않고, 테스트를 돌리지 않고, 서비스를 띄우지 않고, 네트워크를 쓰지 않는다. 결과 JSON은 부르는 쪽이 준 경로에만 쓰고, 경로를 받지 못했으면 응답으로 낸다. agentic-bbtg의 sandbox에서 그대로 돌아야 한다.
-- 스크립트는 Python 3 표준 라이브러리만 쓴다. 저장소의 다른 게이트와 같다.
+- 스크립트는 Python 3.8 이상의 표준 라이브러리만 쓴다. 저장소의 다른 게이트와 같다.
 - `SKILL.md` 본문은 한국어, 머리말의 `description`은 영어다. 저장소의 다른 스킬과 같다.
 - 1차 범위는 Java REST Assured 블랙박스 API 테스트다. 2차에 다른 종류의 테스트로 넓힐 수 있어야 한다.
 
@@ -82,7 +82,7 @@ tests/expected/judge-tests-*.txt      기대 출력
 
 2차에 테스트 종류를 더할 때는 프로필 파일 하나와 `SKILL.md`의 프로필 표 한 줄을 더한다. 스크립트가 테스트 종류에 기대는 곳은 테스트 메서드를 찾는 정규식 하나뿐이고, 파일 확장자별 표로 둔다(1차는 `.java`). 표에 없는 확장자는 "판정이 빠진 테스트" 점검만 건너뛰고 그 사실을 출력에 적는다. JSON의 `profile` 값은 닫힌 목록이 아니다.
 
-프로필이 없는 종류의 테스트 파일은 판정하지 않고 `unread`에 "프로필 없음"으로 돌려준다. 공통 기준만으로 판정하게 두지 않는 이유는, 처리 코드를 찾는 법이 없으면 근거 없는 판정이 늘기 때문이다.
+프로필이 없는 종류의 테스트 파일은 판정하지 않고 `unread`에 "프로필 없음"으로 돌려준다. `scope.files`에는 넣지 않는다. 공통 기준만으로 판정하게 두지 않는 이유는, 처리 코드를 찾는 법이 없으면 근거 없는 판정이 늘기 때문이다.
 
 ### 5.3 판정 절차 (공통)
 
@@ -160,7 +160,7 @@ tests/expected/judge-tests-*.txt      기대 출력
 | `cannot-judge` | `why` |
 
 - `kind`는 `loose-status`, `same-response-other-rule`, `write-not-read-back`, `non-discriminating-text`, `existence-only`, `claim-not-asserted`, `no-assertion`, `other` 중 하나다. 보고서에서 묶어 보여 주는 용도이고 판정에는 쓰지 않는다.
-- 확인 모드에서는 `mode`가 `confirm`이고, `does-not-guard` 항목에 `confirmation`이 붙는다: `{"status": "confirmed" | "refuted" | "inconclusive" | "not-run", "command": "...", "note": "..."}`.
+- 확인 모드에서는 `mode`가 `confirm`이고, `does-not-guard` 항목에 `confirmation`이 붙는다: `{"status": "confirmed" | "refuted" | "inconclusive" | "not-run", "command": "...", "note": "..."}`. 최상위에는 `confirm_env`가 붙는다: `{"copy": "<사본의 절대 경로>", "port": 18080, "pgids": [12345]}`. 끝난 뒤 남은 것이 없는지를 이름이 아니라 이 기록으로 확인하기 위해서다. 스크립트는 이 값을 쓰지 않는다.
 
 ### 5.6 스크립트 `judge_report.py`
 
@@ -177,6 +177,7 @@ python3 scripts/judge_report.py run1.json [run2.json ...] [--root DIR]
    - 5.5의 표에 있는 필드가 모두 있고 타입이 맞다. 글은 공백만이 아닌 문자열, 줄 번호는 1 이상의 정수(`true`/`false`는 받지 않음), `evidence`는 `line`·`text`(와 선택인 `file`)가 있는 객체, `product`는 `file`·`line`·`text`가 있는 객체, `confirmation`은 `status`가 있는 객체다.
    - `test`에서 마지막 `.` 뒤가 메서드 이름이다. 비어 있으면 버린다.
    - `verdict`, `confidence`, `confirmation.status`가 정해진 값이다. `kind`는 모르는 값이면 `other`로 바꾼다.
+   - 이 제한은 실행 결과가 가리키는 저장소 경로에만 건다. 명령줄로 받은 실행 결과 파일과 출력 경로는 부르는 쪽이 정하는 것이라 대상이 아니다.
    - `file`, `evidence.file`, `product.file`, `scope.files`의 경로가 상대 경로이고, 심볼릭 링크까지 풀어 쓴 결과가 `--root` 안이다. 절대 경로, `..`으로 밖을 가리키는 경로, 밖을 가리키는 심볼릭 링크는 열지 않는다. `scope.files`의 그런 경로는 `unchecked_files`에 이유와 함께 낸다.
 3. **근거 검증**:
    - 테스트 파일이 있고, 메서드 이름이 그 파일에 선언돼 있어야 한다. Java 파일에서는 5번이 찾는 테스트 메서드여야 한다. `line`이 선언 줄과 다르면 선언 줄로 바로잡는다. 선언을 찾지 못하면 버린다.
@@ -208,7 +209,7 @@ python3 scripts/judge_report.py run1.json [run2.json ...] [--root DIR]
 
 지적이 있다는 이유로 실패하는 종료 코드는 두지 않는다(5.8).
 
-md 보고서는 합친 JSON에서 만들고, 같은 입력이면 같은 내용이다. 순서: 요약(범위, 판정별 개수, 권고임을 알리는 문장), 지키지 않음, 테스트로 고칠 수 없는 것, 판단 못 함, 실행마다 판정이 다른 것, 판정이 빠진 테스트, 반증된 지적, 버린 지적, 지킴(표).
+md 보고서는 합친 JSON에서 만들고, 같은 입력이면 같은 내용이다. 순서: 요약(범위, 판정별 개수, 권고임을 알리는 문장), 지키지 않음, 테스트로 고칠 수 없는 것, 판단 못 함, 실행마다 판정이 다른 것, 판정이 빠진 테스트, 반증된 지적, 버린 항목, 읽지 않은 파일, 지킴(표).
 
 ### 5.7 확인 모드
 
