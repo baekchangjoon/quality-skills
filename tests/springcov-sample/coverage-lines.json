@@ -1,0 +1,7 @@
+{
+  "sample.shop.OrderApiTest#quantityOverLimitIsRejectedWithItsCode": {"sample/shop/OrderController.java": [23, 24, 25]},
+  "sample.shop.OrderApiTest#badCouponIsRejected": {"sample/shop/OrderController.java": [23, 24, 27, 28]},
+  "sample.shop.OrderApiTest#missingOrderIs404": {"sample/shop/OrderController.java": [35], "sample/shop/OrderService.java": [21, 22]},
+  "sample.shop.OrderApiTest#cancelNeedsConfirm": {"sample/shop/OrderController.java": [23, 24, 27, 30, 40, 41]},
+  "sample.shop.OrderApiTest#createAndRead": {"sample/shop/OrderController.java": [23, 24, 27, 30, 35], "sample/shop/OrderService.java": [16, 17, 21, 22, 23]}
+}

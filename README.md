@@ -10,6 +10,8 @@ Agent Skills ([agentskills.io](https://agentskills.io) format) for software qual
 | [restassured-index-source](skills/restassured-index-source/SKILL.md) | Finds the test files that reach REST Assured (through base classes, helpers or a wrapper library, with no import) and the assertion helpers, by parsing the source. No build. Feeds restassured-semgrep `--targets` / `--assert-helpers` |
 | [restassured-index-jdeps](skills/restassured-index-jdeps/SKILL.md) | Same from compiled test classes with jdeps and javap. Needs a build; sees types from external test libraries |
 | [openapi-contract-filter](skills/openapi-contract-filter/SKILL.md) | Wires the OpenAPI validator into REST Assured tests as one global filter, so every request and response is checked against the spec. Runtime: needs the spec and a running server |
+| [business-rule-coverage](skills/business-rule-coverage/SKILL.md) | Business-rule coverage for Java/Spring services: extracts rules (guarded throws, error responses, Bean Validation constraints), maps each to the error response the client sees, and counts rules that some test fired (pjacoco per-test coverage) and asserted in a way that tells the rule apart. Static mode without coverage |
+| [response-assertion-coverage](skills/response-assertion-coverage/SKILL.md) | Counts response fields the tests check by value (not just presence) and entity fields write endpoints change that a test reads back afterwards. Static: reads code, never calls the server |
 
 The two unslop skills have three modes:
 
@@ -96,6 +98,36 @@ python3 skills/restassured-semgrep/scripts/semgrep_gate.py --base origin/main \
 
 Limits: it checks only the calls the tests make, a loose spec (no `required`, no error responses) lets bad responses pass, and it does not check business values. Request-side checks default to WARN so negative tests can send invalid requests; unknown paths and methods stay errors.
 
+## Rule and assertion coverage (business-rule-coverage, response-assertion-coverage)
+
+Two metrics that do not reward tests for passing through code:
+
+- **Business-rule coverage** = satisfied rules / extracted rules. A rule is satisfied when a test made it fire and asserted what tells it apart from the other rejections of the same endpoint: the status when no other rule there gives it, otherwise the message or error code. Rules whose error response looks the same as another rule's are reported as `indistinguishable`: fix the response before the test.
+- **Response and state assertion coverage** = response fields checked by value / all success-response fields, and changed entity fields read back after the write / all changed fields.
+
+```bash
+bash skills/business-rule-coverage/scripts/rule-coverage.sh --root . --out rule-coverage                     # static mode
+bash skills/business-rule-coverage/scripts/rule-coverage.sh --root . --exec-dir build/pjacoco \
+     --classes build/classes/java/main --out rule-coverage                                                  # with pjacoco per-test .exec
+bash skills/response-assertion-coverage/scripts/assertion-coverage.sh --root . --out assertion-coverage
+```
+
+Both tools share one parser (JavaParser, no classpath) in `qualityskills.springcov.core`; each skill folder carries its own copy so it can be installed alone, and the self-test checks the copies are identical.
+
+Accuracy against hand-made lists (13 public sample repositories: backend-samples 5, spring-petclinic, tainted-spring 7; lists made by a separate annotator from the code, before seeing tool output):
+
+| | before tuning on these lists | after |
+|---|---|---|
+| rules found (183 in the list) | precision 1.000, recall 0.978 | 183 / 183 |
+| status the client gets | 154 / 162 = 95.1% | 164 / 166 = 98.8% |
+| rule tells itself apart (status / token / no) | 146 / 162 = 90.1% | 159 / 166 = 95.8% |
+| response fields (285 in the list, 36 endpoints) | precision 0.993, recall 0.968 | 285 / 285 |
+| fields checked by value (57 in the list) | precision 1.000, recall 0.981 | 57 / 57 |
+| entity fields a write changes (72 in the list) | precision 0.791, recall 0.736 | precision 0.873, recall 0.861 |
+| changed fields read back by a test (8 in the list) | precision 0.833, recall 0.625 | precision 1.000, recall 0.625 |
+
+The "after" column is measured on the same lists the fixes were made against, so it is an upper bound; the lists were built with the same rule definitions the tools use. Static mode overstates "fired": on spring-petclinic it reported 13 status-only rules where per-test coverage showed 3. Use coverage mode for a gate.
+
 ## Review bot (optional)
 
 Run review mode twice on the same commit, then filter with the deterministic helper:
@@ -112,6 +144,7 @@ It keeps only findings both runs agree on, whose quoted evidence matches the rea
 ```
 skills/<skill-name>/      one Agent Skill per folder (SKILL.md, references/, scripts/, assets/)
 skills/restassured-index-source/tool/  Maven project for the JavaParser index jar (built on first use)
+skills/business-rule-coverage/tool/, skills/response-assertion-coverage/tool/  Maven projects for the two coverage jars (shared core copied in both)
 tests/selftest.sh         unslop gate self-test on fixtures (run by .github/workflows/selftest.yml)
 tests/test_semgrep_gate.py direct Python unit tests for semgrep_gate.py (python3 -m unittest discover -s tests -p 'test_*.py')
 tests/semgrep-selftest.sh Python unit tests + Semgrep rule tests + Semgrep PR gate on the same fixtures
@@ -121,6 +154,8 @@ tests/make-fixture-repo.sh builds the throwaway git repo (base branch + PR branc
 tests/fixtures/           base and PR versions of sample test files
 tests/openapi-sample/     sample spec, stub server and Maven test project for the contract filter
 tests/index-sample/       sample Maven test project (base class, helpers, generated test outside the build)
+tests/springcov-selftest.sh both coverage tools on tests/springcov-sample, static and with a per-test line map
+tests/springcov-sample/   sample Spring service sources and black-box tests (never built or run)
 tests/expected/           expected findings per skill
 ```
 

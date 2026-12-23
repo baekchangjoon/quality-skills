@@ -1,0 +1,9 @@
+mode static rules 8 in_scope 8 satisfied 4
+CreateOrderRequest.java:6 validation NotBlank 400 token visible=must not be blank|sku -> satisfied fired= by=blankSkuIsInvalid
+CreateOrderRequest.java:6 validation Min 400 token visible=must be greater than or equal to|quantity -> status-only fired= by=blankSkuIsInvalid
+OrderController.java:25 throw OrderRejectedException 422 token visible=quantity over 100|QTY_LIMIT -> satisfied fired= by=quantityOverLimitIsRejectedWithItsCode
+OrderController.java:28 throw OrderRejectedException 422 token visible=coupon is not valid|BAD_COUPON -> status-only fired= by=quantityOverLimitIsRejectedWithItsCode,badCouponIsRejected
+OrderController.java:41 error-response - 400 status visible=confirm=true is required -> satisfied fired= by=cancelNeedsConfirm
+OrderController.java:49 throw ResponseStatusException 409 status visible= -> no-test fired= by=
+OrderService.java:22 lazy-throw OrderNotFoundException 404 status visible=order|not found -> satisfied fired= by=missingOrderIs404
+OrderService.java:29 lazy-throw OrderNotFoundException 404 status visible=order|not found -> unasserted fired= by=

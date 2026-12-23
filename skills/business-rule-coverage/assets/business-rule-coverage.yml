@@ -1,0 +1,74 @@
+# Business-rule coverage report on pull requests.
+# Copy to .github/workflows/ in a repository that has business-rule-coverage under .claude/skills/.
+#
+# Default: static mode. Builds the tool jar (cached Maven), reads main and test sources, writes
+# report.md to the job summary and keeps rules.json as an artifact. Nothing fails the check.
+#
+# Coverage mode (recommended for a gate): fill in the "Per-test coverage" step so the suite runs with
+# the pjacoco agent attached to the server and writes one <testId>.exec per test into $EXEC_DIR, then
+# set MIN_RATIO. See https://github.com/testseam/pjacoco (Quick start).
+name: business-rule-coverage
+
+on:
+  pull_request:
+    paths:
+      - '**/*.java'
+      - '**/application*.properties'
+      - '**/application*.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: business-rule-coverage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SKILL_DIR: .claude/skills/business-rule-coverage
+      EXEC_DIR: ''           # e.g. build/pjacoco (empty = static mode)
+      CLASSES_DIR: ''        # e.g. build/classes/java/main (default: found under the repo)
+      TESTS_DIR: ''          # extra test repository/folder, e.g. api-tests
+      MIN_RATIO: ''          # e.g. 0.6 to fail below 60% satisfied rules (coverage mode recommended)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: .claude/skills/business-rule-coverage/tool/pom.xml
+
+      # - name: Per-test coverage (pjacoco)
+      #   run: |
+      #     ./gradlew bootJar
+      #     curl -sSLo pjacoco-agent.jar https://repo1.maven.org/maven2/dev/testseam/pjacoco/pjacoco-agent/3.0.0/pjacoco-agent-3.0.0.jar
+      #     java -javaagent:pjacoco-agent.jar=destfile=build/pjacoco,port=6310,includes=com.example.* -jar build/libs/app.jar &
+      #     ./gradlew blackboxTest -Dpjacoco.control-url=http://127.0.0.1:6310
+
+      - name: Business-rule coverage
+        run: |
+          args=(--root . --out "$RUNNER_TEMP/rule-coverage")
+          [ -n "$EXEC_DIR" ] && args+=(--exec-dir "$EXEC_DIR")
+          [ -n "$CLASSES_DIR" ] && args+=(--classes "$CLASSES_DIR")
+          [ -n "$TESTS_DIR" ] && args+=(--tests "$TESTS_DIR")
+          [ -n "$MIN_RATIO" ] && args+=(--min-ratio "$MIN_RATIO")
+          set +e
+          bash "$SKILL_DIR/scripts/rule-coverage.sh" "${args[@]}"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/rule-coverage/report.md" >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+
+      - name: Keep report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: business-rule-coverage
+          path: ${{ runner.temp }}/rule-coverage
+          if-no-files-found: ignore
+          retention-days: 14
