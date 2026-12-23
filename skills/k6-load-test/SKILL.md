@@ -184,7 +184,7 @@ testuser2,pass456,PROD002
 
 수집한 정보를 설정 파일(JSON)로 저장하고 `--config` 로 생성기를 실행하세요. 설정 파일의 키와 값 형식은 [예시 설정](assets/example-config.json)을 따릅니다. 대화형 모드는 터미널 입력을 기다리므로 에이전트는 사용하지 않습니다.
 
-`test_name` 과 `base_url` 은 필수입니다. 나머지 키는 생략하면 위 질문의 기본값이 적용되고, `business_flow` 가 없으면 `GET /` 한 단계가 들어갑니다.
+`test_name` 과 `base_url` 은 필수입니다. 기능을 켜면 그 기능의 키도 필수가 됩니다: `auth_type` 이 `jwt` 이면 `auth_endpoint`, `oauth2` 이면 `token_url`, `use_test_data` 가 `true` 이면 `csv_columns`, 각 단계에는 `endpoint`. 필수 키가 빠지면 생성기는 종료 코드 2로 멈추고 빠진 키를 알려 줍니다. 나머지 키는 생략하면 위 질문의 기본값이 적용되고, `business_flow` 가 없으면 `GET /` 한 단계가 들어갑니다.
 
 ```bash
 # 설정 파일로 생성 (에이전트는 이 방식을 사용)

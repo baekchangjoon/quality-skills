@@ -153,6 +153,48 @@ class GeneratorCase(unittest.TestCase):
             self.assertNotIn("Traceback", run.run.stderr)
             self.assertFalse(os.path.exists(os.path.join(run.out, "bare-flow")), "wrote a script for an unusable config")
 
+    def test_enabled_feature_without_its_own_required_key_stops_with_a_message(self):
+        """Switching a feature on makes its keys required: no script with an empty login path or CSV name."""
+        cases = [
+            ({"auth_type": "jwt"}, "auth_endpoint"),
+            ({"auth_type": "oauth2"}, "token_url"),
+            ({"auth_type": "kerberos"}, "auth_type"),
+            ({"use_test_data": True}, "csv_columns"),
+            ({"business_flow": [{"name": "no path", "method": "GET"}]}, "business_flow[1].endpoint"),
+            ({"cleanup_enabled": True, "cleanup_steps": [{"name": "no path"}]}, "cleanup_steps[1].endpoint"),
+        ]
+        for extra, named in cases:
+            with self.subTest(extra=extra):
+                run = self.generate(dict(BARE, **extra))
+                self.assertEqual(run.run.returncode, 2, run.run.stdout[-800:] + run.run.stderr[-800:])
+                self.assertIn(named, run.run.stderr)
+                self.assertNotIn("Traceback", run.run.stderr)
+                self.assertFalse(os.path.exists(os.path.join(run.out, "bare-flow")))
+
+    def test_enabled_feature_gets_the_interactive_defaults_for_its_other_keys(self):
+        jwt = self.generate(dict(BARE, auth_type="jwt", auth_endpoint="/login"))
+        self.assert_generated(jwt)
+        self.assertIn("Bearer", jwt.script)
+        self.assertIn(self.default_token_path, jwt.script)
+
+        api_key = self.generate(dict(BARE, auth_type="api_key"))
+        self.assert_generated(api_key)
+        self.assertIn("X-API-Key", api_key.script)
+
+        oauth2 = self.generate(dict(BARE, auth_type="oauth2", token_url="https://auth.example.com/oauth/token"))
+        self.assert_generated(oauth2)
+        self.assertIn("OAUTH_CLIENT_ID", oauth2.script)
+        self.assertIn("OAUTH_CLIENT_SECRET", oauth2.script)
+
+        data = self.generate(dict(BARE, use_test_data=True, csv_columns="username,password"))
+        self.assert_generated(data)
+        with zipfile.ZipFile(data.zip_path) as package:
+            self.assertIn("data/test_data.csv", package.namelist())
+        self.assertIn("test_data.csv", data.script)
+
+    #: how the script reads a token at the default path
+    default_token_path = None
+
     def test_lowercase_method_gives_the_same_script(self):
         """'post' used to pass as a method but lose its request body."""
         config = example_config(self.engine)
@@ -179,6 +221,7 @@ class GeneratorCase(unittest.TestCase):
 
 class K6Case(GeneratorCase):
     engine = "k6"
+    default_token_path = "res.json('token')"
     password_reference = "password: __ENV.AUTH_PASSWORD,"
     password_mentions_elsewhere = 1
 
@@ -239,6 +282,7 @@ class K6Case(GeneratorCase):
 
 class LocustCase(GeneratorCase):
     engine = "locust"
+    default_token_path = 'keys = "token".split(".")'
     password_reference = '"password": os.environ.get("AUTH_PASSWORD", ""),'
 
     def check_bare(self, script):
@@ -274,6 +318,7 @@ class LocustCase(GeneratorCase):
 
 class JMeterCase(GeneratorCase):
     engine = "jmeter"
+    default_token_path = '<stringProp name="JSONPathExtractor.jsonPathExprs">$.token</stringProp>'
     password_reference = '"password":"${__P(AUTH_PASSWORD,)}"'
 
     @staticmethod

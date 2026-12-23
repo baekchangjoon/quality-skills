@@ -162,7 +162,7 @@ python3 scripts/generate_k6.py --config assets/example-config.json --output ~/lo
 # ~/loadtest-output/shop-order-flow/shop-order-flow.js, .../shop-order-flow/data/users.csv, ~/loadtest-output/shop-order-flow_k6.zip
 ```
 
-`generate_locust.py` and `generate_jmeter.py` take the same options. Copy `assets/example-config.json` and edit it. Only `test_name` and `base_url` are required; other keys fall back to defaults. The JMeter config differs in a few keys (request bodies and status codes are strings, think time is `think_time_ms`). Without `--config` the generator asks its questions on the terminal.
+`generate_locust.py` and `generate_jmeter.py` take the same options. Copy `assets/example-config.json` and edit it. `test_name` and `base_url` are required, plus the keys of a feature you switch on (`auth_endpoint` for JWT, `token_url` for OAuth2, `csv_columns` for CSV data, `endpoint` for each step); a missing one stops the generator with exit code 2. Other keys fall back to defaults. The JMeter config differs in a few keys (request bodies and status codes are strings, think time is `think_time_ms`). Without `--config` the generator asks its questions on the terminal.
 
 Credentials are not written into the script. They are read at run time from `AUTH_USERNAME`, `AUTH_PASSWORD`, `API_KEY` or the OAuth2 client variables (JMeter: properties of the same names).
 
