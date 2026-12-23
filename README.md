@@ -166,7 +166,7 @@ python3 scripts/generate_k6.py --config assets/example-config.json --output ./ou
 
 Credentials are not written into the script. They are read at run time from `AUTH_USERNAME`, `AUTH_PASSWORD`, `API_KEY` or the OAuth2 client variables (JMeter: properties of the same names).
 
-If Taurus is installed (`pip install bzt`), the generator also runs the script once through `bzt`. That run sends requests to the base URL in the config.
+If Taurus is installed (`pip install bzt`), the generator also runs the script once through `bzt`. That run sends requests to the base URL in the config, including the write and delete steps. Pass `--no-validate` to skip it.
 
 Limits: the self-test checks that the scripts are generated, parse, and contain the expected calls. It does not run them on k6, Locust or JMeter. The generated Locust file needs Python 3.10+.
 

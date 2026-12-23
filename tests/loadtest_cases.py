@@ -46,7 +46,7 @@ def minimal_config(engine):
 class Generated:
     """One generator run: the files it wrote and what it printed."""
 
-    def __init__(self, engine, config):
+    def __init__(self, engine, config, validate=False, env=None):
         self.engine = engine
         self.work = tempfile.mkdtemp(prefix="loadtest-selftest-")
         config_path = os.path.join(self.work, "config.json")
@@ -55,10 +55,11 @@ class Generated:
         self.out = os.path.join(self.work, "out")
         generator = os.path.join(skill_dir(engine), "scripts", "generate_" + engine + ".py")
         # cwd is the temporary directory: the generator must find its template from any directory.
-        self.run = subprocess.run(
-            [sys.executable, generator, "--config", config_path, "--output", self.out],
-            cwd=self.work, capture_output=True, text=True, timeout=180,
-        )
+        # --no-validate: without it the generator would start Taurus, if installed, against base_url.
+        command = [sys.executable, generator, "--config", config_path, "--output", self.out]
+        if not validate:
+            command.append("--no-validate")
+        self.run = subprocess.run(command, cwd=self.work, env=env, capture_output=True, text=True, timeout=180)
         name = config["test_name"]
         self.script_path = os.path.join(self.out, name, SCRIPT_NAME[engine].format(name=name))
         self.zip_path = os.path.join(self.out, name + "_" + engine + ".zip")
@@ -116,6 +117,31 @@ class GeneratorCase(unittest.TestCase):
         self.assertNotRegex(script, r"(?i)(password|secret)\s*[:=]\s*['\"][A-Za-z0-9]{6,}['\"]")
 
 
+    def test_taurus_check_runs_by_default_and_not_with_no_validate(self):
+        """A stand-in bzt on PATH records its arguments: called once by default, never with --no-validate."""
+        fake_dir = tempfile.mkdtemp(prefix="loadtest-fake-bzt-")
+        self.addCleanup(shutil.rmtree, fake_dir, True)
+        log = os.path.join(fake_dir, "calls.log")
+        fake = os.path.join(fake_dir, "bzt")
+        with open(fake, "w", encoding="utf-8") as handle:
+            handle.write('#!/bin/sh\necho "$@" >> "$FAKE_BZT_LOG"\n')
+        os.chmod(fake, 0o755)
+        env = dict(os.environ, PATH=fake_dir + os.pathsep + os.environ.get("PATH", ""), FAKE_BZT_LOG=log)
+
+        skipped = Generated(self.engine, minimal_config(self.engine), validate=False, env=env)
+        self.addCleanup(skipped.cleanup)
+        self.assert_generated(skipped)
+        self.assertFalse(os.path.exists(log), "bzt was started despite --no-validate")
+
+        checked = Generated(self.engine, minimal_config(self.engine), validate=True, env=env)
+        self.addCleanup(checked.cleanup)
+        self.assert_generated(checked)
+        with open(log, encoding="utf-8") as handle:
+            calls = handle.read().splitlines()
+        self.assertEqual(len(calls), 1, calls)
+        self.assertIn(os.path.basename(checked.script_path), calls[0])
+
+
 class K6Case(GeneratorCase):
     engine = "k6"
 
@@ -151,6 +177,16 @@ class K6Case(GeneratorCase):
         self.assertEqual(script.count("http.request("), len(calls))
         self.assertEqual(script.count("const body = null;"), 3)
         self.assertIn('const body = JSON.stringify({"quantity": 2, "sku": "A-1"});', script)
+
+    def test_response_body_is_logged_only_with_debug(self):
+        """A failed step logs its status. The body, which can hold personal data, only with DEBUG set, and cut short."""
+        script = self.runs["example"].script
+        self.assertTrue(script)
+        for line in script.splitlines():
+            if "res.body" in line:
+                self.assertIn("__ENV.DEBUG", line, line)
+                self.assertIn(".slice(0, 500)", line, line)
+        self.assertEqual(script.count("Unexpected status ${res.status}`"), 3)
 
     def test_common_query_params(self):
         self.assertIn("const COMMON_PARAMS = 'locale=ko&version=v1';", self.runs["example"].script)

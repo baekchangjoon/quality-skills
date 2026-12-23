@@ -6,6 +6,7 @@ Usage:
     python generate_k6.py                              # Interactive mode
     python generate_k6.py --config config.json         # Config file mode
     python generate_k6.py --output ./my-tests          # Custom output directory
+    python generate_k6.py --config config.json --no-validate   # Skip the Taurus (bzt) dry run
 """
 
 import argparse
@@ -346,6 +347,7 @@ def main():
     )
     parser.add_argument("--config", "-c", help="JSON 설정 파일 경로 (재사용 시)")
     parser.add_argument("--output", "-o", default="./output", help="출력 디렉토리")
+    parser.add_argument("--no-validate", action="store_true", help="Taurus(bzt) 검증을 건너뜀 (검증은 Base URL로 실제 요청을 보냄)")
     args = parser.parse_args()
 
     output_dir = Path(args.output)
@@ -390,7 +392,10 @@ def main():
 
     zip_path, script_path = create_package(config, script_content, output_dir)
 
-    validate_with_taurus(script_path)
+    if args.no_validate:
+        print("\n  ※ --no-validate: Taurus 검증을 건너뜁니다.")
+    else:
+        validate_with_taurus(script_path)
 
     print("\n" + "=" * 60)
     print("  완료 요약")

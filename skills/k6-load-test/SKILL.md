@@ -188,6 +188,9 @@ testuser2,pass456,PROD002
 # 설정 파일로 생성 (에이전트는 이 방식을 사용)
 python3 scripts/generate_k6.py --config my-test_config.json --output ./output
 
+# Taurus 검증 없이 생성 (대상이 운영 주소이거나 쓰기·삭제 단계가 있을 때)
+python3 scripts/generate_k6.py --config my-test_config.json --output ./output --no-validate
+
 # 대화형 모드 (사람이 터미널에서 직접 답할 때). 답한 내용은 output/<test_name>_config.json 에 저장됩니다
 python3 scripts/generate_k6.py
 ```
@@ -204,7 +207,7 @@ bzt output/<test_name>/<test_name>.js \
   -o execution.hold-for=10s
 ```
 
-> Taurus가 설치돼 있으면 이 검증은 설정의 Base URL로 실제 요청을 약 10초간 보냅니다. 플로우에 쓰기·삭제 단계가 있으면 그 요청도 나갑니다. 운영 주소를 대상으로 할 때는 Taurus가 없는 환경에서 생성하거나, 검증용 주소로 생성한 뒤 실행 시 `BASE_URL` 환경변수로 대상을 바꾸세요.
+> Taurus가 설치돼 있으면 이 검증은 설정의 Base URL로 실제 요청을 약 10초간 보냅니다. 플로우에 쓰기·삭제 단계가 있으면 그 요청도 나갑니다. 운영 주소를 대상으로 할 때는 `--no-validate` 로 검증을 건너뛰거나, 검증용 주소로 생성한 뒤 실행 시 `BASE_URL` 환경변수로 대상을 바꾸세요.
 
 ---
 
@@ -240,6 +243,7 @@ bzt output/<test_name>/<test_name>.js \
 - **Teardown**: 테스트 종료 후 자동 데이터 정리
 - **상대 경로**: `./data/<filename>` 사용 (AWS DLT 호환)
 - **환경변수**: 민감 정보는 `__ENV.VAR_NAME` 참조
+- **로그**: 실패한 단계는 상태 코드만 기록. 응답 본문은 `DEBUG` 환경변수를 줬을 때만 앞 500자 기록
 
 ---
 

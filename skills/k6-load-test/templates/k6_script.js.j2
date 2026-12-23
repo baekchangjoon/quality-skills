@@ -185,7 +185,8 @@ export default function (data) {
     errorRate.add(!ok);
     if (!ok) {
       errorCount.add(1);
-      console.error(`[{{ step.name }}] Unexpected status ${res.status}: ${res.body}`);
+      console.error(`[{{ step.name }}] Unexpected status ${res.status}`);
+      if (__ENV.DEBUG) console.error(`[{{ step.name }}] body: ${String(res.body).slice(0, 500)}`);
     }
 {% if step.extract is defined %}
     try {
