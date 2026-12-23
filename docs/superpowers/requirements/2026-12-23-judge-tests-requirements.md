@@ -201,6 +201,15 @@
   - Given 같은 항목에서 `evidence.file`을 빼면(글은 테스트 파일에 없음), When 스크립트를 실행하면, Then 근거 불일치로 처리된다.
 - 검증 레벨: E2E black-box
 
+### REQ-028 — 범위에 없는 파일의 판정을 버린다
+- 유형: Functional
+- 우선순위: Must
+- 설명: 항목의 `file`이 그 실행의 `scope.files`에 없으면 그 항목을 버리고 이유를 `dropped`에 남긴다. 2026-12-23 코드 리뷰에서 드러난 요구다.
+- 수용기준:
+  - Given `scope.files`에 파일 하나가 있고, 그 파일의 판정 하나와 저장소 안의 다른 테스트 파일의 판정 하나가 든 실행 결과, When 스크립트를 실행하면, Then 다른 파일의 판정은 `tests`에 없고 `dropped`에 "범위 밖"이라는 이유로 있다.
+  - Given `scope.files`가 비어 있고 판정이 하나 든 실행 결과, When 스크립트를 실행하면, Then 종료 코드가 2다.
+- 검증 레벨: E2E black-box
+
 ### 스킬 파일
 
 ### REQ-017 — 스킬 폴더가 형식에 맞다
@@ -331,9 +340,10 @@
 | REQ-024 | 확인 모드 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-024` | local eval | 🟢 green |
 | REQ-025 | 프로필 없음 | `docs/checks/2026-12-23-judge-tests-eval.md` `REQ-025` | local eval | 🟢 green |
 | REQ-026 | 저장소 밖 경로 | `tests/judge-selftest.sh` `REQ-026 path-outside-root`, `REQ-026 evidence-file-outside`, `REQ-026 symlink-outside`, `REQ-026 scope-outside`; `tests/test_judge_report.py` `test_req_026_never_opens_outside_root` | E2E + unit | 🟢 green |
+| REQ-028 | 범위 밖 파일 | `tests/judge-selftest.sh` `REQ-028 out-of-scope-entry`, `REQ-028 empty-scope` | E2E | 🟢 green |
 | REQ-027 | 도우미 파일 근거 | `tests/judge-selftest.sh` `REQ-027 evidence-file`, `REQ-027 evidence-file-missing` | E2E | 🟢 green |
 
-Coverage: 27/27 green (100%) — target 100% (대상: Must 25 + 미연기 Should 2)
+Coverage: 28/28 green (100%) — target 100% (대상: Must 26 + 미연기 Should 2)
 
 ## 기준표에 넣지 않은 테스트
 

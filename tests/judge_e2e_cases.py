@@ -606,6 +606,22 @@ class JudgeReportAcceptance(unittest.TestCase):
         self.assertIn({"file": outside, "reason": "저장소 밖의 경로"}, json.loads(out)["unchecked_files"])
         self.assertNotIn("TOPSECRET", out + err)
 
+    # ---- REQ-028 ----------------------------------------------------------
+
+    def test_req_028_out_of_scope_entry(self):
+        """REQ-028 out-of-scope-entry"""
+        stray = other("qualified", file=FORMS)
+        data = self.report([run([entry("guards"), stray], files=[IT])])
+        self.assertEqual([item["test"] for item in data["tests"]], ["OwnerApiIT.updatePersists"])
+        self.assertEqual(len(data["dropped"]), 1)
+        self.assertIn("범위 밖", data["dropped"][0]["reason"])
+
+    def test_req_028_empty_scope_is_not_judged(self):
+        """REQ-028 empty-scope"""
+        code, _, err = self.run_report([run([entry("guards")], files=[])])
+        self.assertEqual(code, 2)
+        self.assertIn("judge_report:", err)
+
     # ---- REQ-027 ----------------------------------------------------------
 
     def test_req_027_evidence_file(self):
