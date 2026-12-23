@@ -274,6 +274,9 @@ def _stop(message: str) -> None:
 def _complete_step(step: dict, where: str, default_method: str) -> None:
     if not step.get("endpoint"):
         _stop(f"{where}.endpoint 가 없습니다")
+    for key in ("endpoint", "name"):
+        if key in step and not isinstance(step[key], str):
+            _stop(f"{where}.{key}: 문자열이어야 합니다")
     step.setdefault("name", "step " + re.sub(r"\D", "", where))
     step["method"] = str(step.get("method") or default_method).upper()
     if step["method"] not in METHODS:
@@ -311,22 +314,27 @@ def _one_value(value, where: str) -> None:
 
 
 def _check_shapes(config: dict) -> None:
+    for key, kind in CONTAINERS.items():
+        if key in config and config[key] is None:
+            config[key] = kind()  # null for "none": same as leaving the key out
     for key, value in config.items():
         kind = CONTAINERS.get(key)
-        if key == "default_body" or (kind is not None and value is None):
+        if key == "default_body":
             continue
         if kind is None:
             _one_value(value, key)
         elif not isinstance(value, kind):
             _stop(f"{key}: {'객체' if kind is dict else '배열'}여야 합니다")
     for key in ("common_headers", "common_query_params"):
-        for name, value in (config.get(key) or {}).items():
+        for name, value in config.get(key, {}).items():
             _one_value(value, f"{key}.{name}")
     for group in ("business_flow", "cleanup_steps"):
-        for number, step in enumerate(config.get(group) or [], 1):
+        for number, step in enumerate(config.get(group, []), 1):
             where = f"{group}[{number}]"
             if not isinstance(step, dict):
                 _stop(f"{where}: 객체여야 합니다")
+            if "extract" in step and step["extract"] is None:
+                del step["extract"]  # null for "none"
             for key, value in step.items():
                 if key == "body":
                     continue
@@ -346,7 +354,7 @@ def _number(value, kind, where: str):
         number = float(value)
         if not math.isfinite(number) or (kind is int and not number.is_integer()):
             raise ValueError
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         _stop(f"{where}: {'정수' if kind is int else '숫자'}여야 합니다")
     if isinstance(value, (int, float)) and not (kind is int and isinstance(value, float)):
         return value
@@ -364,7 +372,8 @@ def _check_values(config: dict) -> None:
             _stop(f"{key}: 환경변수 이름이어야 합니다")
     for where, text in _strings(config, ""):
         # Cc: control characters. Zl, Zp: U+2028 and U+2029, which end a line in JavaScript.
-        if any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in text):
+        # Cs: a lone surrogate, which cannot be written to the UTF-8 script file.
+        if any(unicodedata.category(char) in ("Cc", "Zl", "Zp", "Cs") for char in text):
             _stop(f"{where}: 줄바꿈이나 제어 문자는 쓸 수 없습니다")
         for bad in FORBIDDEN:
             if bad in text:
@@ -385,6 +394,9 @@ def complete_config(config: dict) -> dict:
     missing = [key for key in ("test_name", "base_url") if not config.get(key)]
     if missing:
         _stop("필수 키가 없습니다: " + ", ".join(missing))
+    for key in ("test_name", "base_url", "csv_columns", "test_data_file"):
+        if config.get(key) is not None and not isinstance(config[key], str):
+            _stop(f"{key}: 문자열이어야 합니다")
     for key, value in CONFIG_DEFAULTS.items():
         config.setdefault(key, copy.deepcopy(value))
 
