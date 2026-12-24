@@ -205,7 +205,7 @@ claim-mutation-judge 스킬로 테스트마다 넣어 볼 결함을 고른다(�
       "result": "passed",
       "runs": 3,
       "passed": 3,
-      "command": "./gradlew test --tests 'api.ArticleApiIT.publishMarksPublished'",
+      "command": "./gradlew :it:test --rerun-tasks --tests 'api.ArticleApiIT.publishMarksPublished'",
       "note": "결함 전: 발행 뒤 GET의 status가 PUBLISHED. 결함 후: DRAFT 그대로. 3번 모두 통과"
     },
     {
