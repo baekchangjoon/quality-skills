@@ -3,11 +3,16 @@
 REQ-017 and REQ-018 in docs/superpowers/requirements/2026-12-23-judge-tests-requirements.md.
 """
 import os
+import json
 import re
+import sys
 import unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL = os.path.join(REPO_ROOT, "skills", "claim-mutation-judge")
+sys.path.insert(0, os.path.join(SKILL, "scripts"))
+
+import judge_report as jr  # noqa: E402
 
 
 def read(*parts):
@@ -41,6 +46,32 @@ class JudgeSkillFilesTest(unittest.TestCase):
         self.assertIn("tests/judge-selftest.sh", readme)
         workflow = read(REPO_ROOT, ".github", "workflows", "selftest.yml")
         self.assertIn("bash tests/judge-selftest.sh", workflow)
+
+    def json_blocks(self, *parts):
+        text = read(SKILL, *parts)
+        return [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", text, re.DOTALL)]
+
+    def test_json_examples_in_the_documents_pass_the_script(self):
+        """The JSON in SKILL.md and the profiles is what the script accepts."""
+        run, confirmations = self.json_blocks("SKILL.md")
+        self.assertEqual(jr.extract_json(json.dumps(run))["scope"]["files"], run["scope"]["files"])
+        for entry in run["tests"]:
+            self.assertIsNone(jr.validate_test(entry), entry["test"])
+            for defect in entry.get("defects", []):
+                self.assertIsNone(jr.validate_defect(defect), entry["test"])
+        for item in confirmations["confirmations"]:
+            self.assertIsNone(jr.validate_confirmation(item), item["id"])
+        for name in ("profile-restassured.md", "profile-batch.md"):
+            for entry in self.json_blocks("references", name):
+                self.assertIsNone(jr.validate_test(entry), name)
+                for defect in entry["defects"]:
+                    self.assertIsNone(jr.validate_defect(defect), name)
+
+    def test_the_documents_do_not_use_the_removed_vocabulary(self):
+        for name in ("SKILL.md", "references/confirm.md", "references/profile-restassured.md", "references/profile-batch.md"):
+            text = read(SKILL, name)
+            for word in ("untestable", "cannot-judge", "--min-agree", "confidence", "판정 모드", "확인 모드"):
+                self.assertNotIn(word, text, f"{name}: {word}")
 
 
 if __name__ == "__main__":

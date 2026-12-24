@@ -45,14 +45,14 @@ HTTP로 잡을 시작하고 REST Assured로 응답을 확인하는 테스트는 
 | 파일을 넣고 스케줄러가 처리하기를 기다린다 | 기다리는 조건이 `claim`이 깨져도 참이 되는가(`finished`가 `FAILED`도 참으로 본다 등). 뒤의 단언이 그 차이를 가르는가 |
 | 처리 순서를 확인한다 | 정렬하는 줄을 지워도 같은 순서가 나오는 입력인가. 비교가 `<=`이면 값이 같아도 통과한다. 파일을 넣는 순서와 이름 순서가 같으면 정렬을 안 해도 통과한다 |
 | 일부 파일만 처리됨을 확인한다(`*.csv`만, `.txt`는 그대로) | 고르는 패턴을 넓히면 이 테스트의 입력에서 다른 결과가 나오는가. 제외돼야 할 파일이 입력에 있는가 |
-| 한 테스트가 여러 사실을 이름에 나열한다 | 나열된 사실마다 단언이 있는지 본다. 하나라도 단언이 없으면 `does-not-guard`, `kind`는 `claim-not-asserted` |
-| `known-defect` 태그가 붙어 있다(알려진 결함을 드러내려고 현재 코드에서 실패하도록 쓴 테스트) | 지금 실패하는 이유가 `claim`의 결함 때문인가. 기대값이 명세와 맞아 결함이 고쳐지면 통과하는가. 맞으면 `guards`로 내고 `note`에 "알려진 결함 테스트"라고 적는다. 기대값이 명세와 다르면 `does-not-guard`, `kind`는 `other` |
+| 한 테스트가 여러 사실을 이름에 나열한다 | 나열된 사실마다 단언이 있는지 본다. 사실마다 결함 후보를 하나씩 고른다. 단언이 없는 사실의 후보는 `expect`를 `pass`, `kind`를 `claim-not-asserted`로 쓴다 |
+| `known-defect` 태그가 붙어 있다(알려진 결함을 드러내려고 현재 코드에서 실패하도록 쓴 테스트) | 결함 후보를 고르지 않고 `reason`을 `known-defect: 현재 코드에서 실패하도록 쓴 테스트`로 낸다. 결함 없이도 실패하므로 돌려 봐도 기준 실행에서 `not-run`이 된다. 기대값이 명세와 맞는지는 `reason`에 적는다 |
 
-`untestable`인지 볼 때: 바깥에서 보이는 것은 DB 테이블, 파일, 잡 이력, 종료 코드, 로그다. 이 가운데 어디에도 반영되지 않는 상태는 테스트로 구분할 수 없다. 예를 들어 프로세서가 세기만 하고 쓰지 않는 필드(`processedCount`)나 쓰이지 않는 인자(`chunkSize`)를 바꿔도 결과가 같다. 그 줄과 이유를 적고, 테스트를 고치라고 하지 않는다.
+밖에서 결함이 보이지 않는 줄인지 볼 때: 바깥에서 보이는 것은 DB 테이블, 파일, 잡 이력, 종료 코드, 로그다. 이 가운데 어디에도 반영되지 않는 상태는 테스트로 구분할 수 없다. 예를 들어 프로세서가 세기만 하고 쓰지 않는 필드(`processedCount`)나 쓰이지 않는 인자(`chunkSize`)를 바꿔도 결과가 같다. 그런 줄은 후보로 고르지 않고 `reason`을 `defect-not-visible`로 내며 그 줄과 이유를 적는다. 테스트를 고치라고 하지 않는다.
 
 ## 지적하지 않는 것
 
-- 결과의 일부 열이나 일부 행만 확인하는 테스트. 더 강해질 수 있다는 뜻이지 지키지 않는다는 뜻이 아니다. 적고 싶으면 `guards`의 `note`에 적는다.
+- 결과의 일부 열이나 일부 행만 확인하는 테스트. 더 강해질 수 있다는 뜻이지 지키지 않는다는 뜻이 아니다. 적고 싶으면 결함 후보의 `note`에 적는다.
 - 잡을 띄우기 전의 사전 준비(DB 만들기, 입력 파일 쓰기)와 사후 정리.
 - 시간 제한, 폴링 간격, 임시 폴더 이름, 포트 선택.
 - 테스트가 쓰는 입력 값이 현실적이지 않다는 이유.
@@ -63,14 +63,14 @@ HTTP로 잡을 시작하고 REST Assured로 응답을 확인하는 테스트는 
 배치 테스트에는 이 저장소의 코드가 아니라 라이브러리(Spring Batch의 `CommandLineJobRunner`, `JobLauncher`, 재시작 규칙 등)의 동작을 확인하는 것이 있다. 예를 들어 "없는 잡 이름으로 실행하면 비정상 종료한다"는 잡 이름 검사가 외부 jar 안에 있다. 외부 jar의 코드는 읽지 않고 인용하지 않는다(`product.file`은 저장소 안의 파일이어야 한다).
 
 1. 그 동작이 저장소의 줄에 달려 있는지 찾는다. 달려 있는 것은 잡 이름과 빈 정의(`footballJob.xml`의 `<job id>`), 실행 설정(`launch/*.xml`, 실행 인자), 의존성 선언(`pom.xml`의 라이브러리와 버전)이다.
-2. 달린 줄이 있으면 그 줄을 `product`로 삼아 보통대로 판정한다. 그 줄이 바뀌면 이 테스트가 실패하는지 본다. `guards`이면 `note`에 "외부 라이브러리 동작에 기댄다"고 적는다.
-3. 달린 줄이 없으면(순수한 라이브러리 동작) `cannot-judge`로 내고 `why`를 "외부 라이브러리 동작: 저장소에 대응하는 줄이 없다"로 시작한다. 이것은 테스트가 약하다는 판정이 아니다. 라이브러리의 회귀를 잡는 테스트이고, 이 저장소의 결함으로는 깨뜨릴 수 없다는 뜻이다.
-4. 추측으로 `guards`를 내지 않는다. 라이브러리 줄을 읽지 못했으면서 "그 줄이 깨지면 실패한다"고 적지 않는다.
+2. 달린 줄이 있으면 그 줄을 `product`로 한 결함 후보를 보통대로 고른다. 그 줄이 바뀌면 이 테스트가 실패하는지가 예측이다. `note`에 "외부 라이브러리 동작에 기댄다"고 적는다.
+3. 달린 줄이 없으면(순수한 라이브러리 동작) 후보 없이 `reason`을 `external-library: 저장소에 대응하는 줄이 없다`로 낸다. 이것은 테스트가 약하다는 뜻이 아니다. 라이브러리의 회귀를 잡는 테스트이고, 이 저장소의 결함으로는 깨뜨릴 수 없다는 뜻이다.
+4. 추측으로 후보를 만들지 않는다. 라이브러리 줄을 읽지 못했으면서 "그 줄이 깨지면 실패한다"고 적지 않는다.
 
 
 ## 판정의 예
 
-종료 코드만 확인하는 테스트다(설명용으로 만든 예이고 실제 테스트가 아니다).
+종료 코드만 확인하는 테스트다(설명용으로 만든 예이고 실제 테스트가 아니다). 돌려 보고 결함이 있어도 통과하면 `does-not-guard`다.
 
 ```java
 @Test
@@ -88,14 +88,17 @@ void monthlyReportSucceeds() throws Exception {
   "test": "MonthlyReportJobIT.monthlyReportSucceeds",
   "file": "src/test/java/batch/MonthlyReportJobIT.java",
   "line": 28,
-  "verdict": "does-not-guard",
-  "kind": "loose-status",
   "claim": "월간 리포트 잡이 성공하면 요약 파일이 만들어진다",
-  "evidence": {"line": 31, "text": "assertEquals(0, exit);"},
-  "product": {"file": "src/main/java/batch/report/SummaryTasklet.java", "line": 44, "text": "Files.writeString(summaryPath, content);"},
-  "surviving_defect": "요약 파일을 쓰는 줄을 지운다",
-  "why": "종료 코드 0만 확인한다. 요약 파일이 없어도, 잡이 FAILED여도 종료 코드는 0이다",
-  "fix": "잡 이력의 status가 COMPLETED인지와 요약 파일의 존재와 내용을 확인한다",
-  "confidence": "high"
+  "defects": [
+    {
+      "defect": "요약 파일을 쓰는 줄을 지운다",
+      "product": {"file": "src/main/java/batch/report/SummaryTasklet.java", "line": 44, "text": "Files.writeString(summaryPath, content);"},
+      "expect": "pass",
+      "assertion": {"line": 31, "text": "assertEquals(0, exit);"},
+      "kind": "loose-status",
+      "why": "종료 코드 0만 확인한다. 요약 파일이 없어도, 잡이 FAILED여도 종료 코드는 0이다",
+      "fix": "잡 이력의 status가 COMPLETED인지와 요약 파일의 존재와 내용을 확인한다"
+    }
+  ]
 }
 ```

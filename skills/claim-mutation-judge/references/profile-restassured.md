@@ -29,7 +29,7 @@
 | 값이 있는지만 본다(`notNullValue`) | 그 값이 생기는 줄(저장, 생성)이 깨지면 값이 없어지는가. 없어지면 지킨다 |
 | 상태 코드를 범위나 여러 값으로 받는다 | 받아들이는 값 가운데 `claim`이 깨졌을 때 나오는 응답이 들어 있는가 |
 
-밖에서 구분할 수 없는 규칙(`untestable`)인지 볼 때: 그 규칙만 어기는 입력을 만들 수 있는지 먼저 본다. 만들 수 있으면 `does-not-guard`이고 고치는 방법은 그 입력이다. 어떤 입력도 다른 규칙에 먼저 걸리거나 같이 걸리고, 응답에서 사유를 구분할 수 없으면 `untestable`이다.
+밖에서 구분할 수 없는 규칙인지 볼 때: 그 규칙만 어기는 입력을 만들 수 있는지 먼저 본다. 만들 수 있으면 결함 후보를 고르고(그 입력이 고치는 방법이다), 어떤 입력도 다른 규칙에 먼저 걸리거나 같이 걸려 응답에서 사유를 구분할 수 없으면 후보 없이 `reason`을 `defect-not-visible`로 내며 그 줄과 이유를 적는다. 읽어서는 "어떤 입력으로도 안 보인다"를 증명할 수 없으므로 의심이 있으면 후보로 고르고 돌려서 정한다.
 
 ## 지적하지 않는 것
 
@@ -37,7 +37,7 @@
 - 본문이 없는 응답(204 등)의 상태 코드 확인.
 - 사전 준비를 위한 호출의 상태 코드 확인(도우미의 `createOwner` 안의 201 등).
 - 서버가 만드는 값(id, 시각)의 존재 확인. 그 값이 생기는지를 말하는 테스트이거나, 같은 테스트가 다른 필드의 값을 함께 확인할 때.
-- 경계값이 빠졌다, 필드 일부만 확인한다 같은 것. 테스트가 더 강해질 수 있다는 뜻이지 지키지 않는다는 뜻이 아니다. 적고 싶으면 `guards`의 `note`에 적는다.
+- 경계값이 빠졌다, 필드 일부만 확인한다 같은 것. 테스트가 더 강해질 수 있다는 뜻이지 지키지 않는다는 뜻이 아니다. 적고 싶으면 결함 후보의 `note`에 적는다.
 
 ## 판정의 예
 
@@ -63,14 +63,17 @@ void changeNicknamePersists() {
   "test": "AccountApiTest.changeNicknamePersists",
   "file": "src/test/java/api/AccountApiTest.java",
   "line": 34,
-  "verdict": "does-not-guard",
-  "kind": "write-not-read-back",
   "claim": "별명을 바꾸면 저장된다",
-  "evidence": {"line": 40, "text": "Accounts.authed().get(\"/api/accounts/{id}\", id).then().statusCode(200);"},
-  "product": {"file": "src/main/java/app/AccountController.java", "line": 72, "text": "accounts.save(account);"},
-  "surviving_defect": "save 호출을 지운다",
-  "why": "PATCH는 200만, 뒤의 GET도 200만 확인한다. 저장하지 않아도 둘 다 그대로다",
-  "fix": "뒤의 GET 응답에서 nickname이 second인지 확인한다",
-  "confidence": "high"
+  "defects": [
+    {
+      "defect": "save 호출을 지운다",
+      "product": {"file": "src/main/java/app/AccountController.java", "line": 72, "text": "accounts.save(account);"},
+      "expect": "pass",
+      "assertion": {"line": 40, "text": "Accounts.authed().get(\"/api/accounts/{id}\", id).then().statusCode(200);"},
+      "kind": "write-not-read-back",
+      "why": "PATCH는 200만, 뒤의 GET도 200만 확인한다. 저장하지 않아도 둘 다 그대로다",
+      "fix": "뒤의 GET 응답에서 nickname이 second인지 확인한다"
+    }
+  ]
 }
 ```

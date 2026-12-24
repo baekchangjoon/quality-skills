@@ -40,25 +40,43 @@ def line_of(relative, needle):
     return [number for number, text in enumerate(fixture_lines(relative), 1) if needle in text][0]
 
 
-def good_entry(verdict):
-    item = {"test": "OwnerApiIT.updatePersists", "file": IT, "line": line_of(IT, "void updatePersists()"),
-            "verdict": verdict, "claim": "수정하면 저장된다"}
-    if verdict == "guards":
-        item["caught_defect"] = "저장을 빼면 실패한다"
-    elif verdict == "does-not-guard":
-        item.update({
-            "kind": "write-not-read-back",
-            "evidence": {"line": line_of(IT, ".statusCode(302);"), "text": ".statusCode(302);"},
-            "product": {"file": CONTROLLER, "line": line_of(CONTROLLER, "owners.save(owner);"),
-                        "text": "owners.save(owner);"},
-            "surviving_defect": "save 호출을 지운다", "why": "상태 코드만 본다", "fix": "값을 확인한다",
-            "confidence": "high"})
+def defect(expect="pass", **over):
+    item = {"defect": "save 호출을 지운다", "expect": expect,
+            "product": {"file": CONTROLLER, "line": line_of(CONTROLLER, "owners.save(owner);"), "text": "owners.save(owner);"},
+            "assertion": {"line": line_of(IT, ".statusCode(302);"), "text": ".statusCode(302);"},
+            "why": "수정 뒤 GET이 상태 코드만 본다"}
+    if expect == "pass":
+        item.update({"kind": "write-not-read-back", "fix": "수정 뒤 GET에서 바꾼 값을 확인한다"})
+    item.update(over)
     return item
 
 
-def raw_run(verdict, files=None):
-    return {"skill": "claim-mutation-judge", "mode": "judge", "profile": "restassured-blackbox",
-            "scope": {"files": [IT] if files is None else files}, "tests": [good_entry(verdict)]}
+def test_entry(*defects, **over):
+    item = {"test": "OwnerApiIT.updatePersists", "file": IT, "line": line_of(IT, "void updatePersists()"),
+            "claim": "수정하면 저장된다", "defects": list(defects) or [defect()]}
+    item.update(over)
+    return item
+
+
+def raw_run(*tests, files=None, **top):
+    run = {"skill": "claim-mutation-judge", "profile": "restassured-blackbox",
+           "scope": {"files": [IT] if files is None else files}, "tests": list(tests) or [test_entry()]}
+    run.update(top)
+    return run
+
+
+def candidate_id(item=None, product=None):
+    item = item or test_entry()
+    return jr.candidate_id(item, product or (item["defects"][0]["product"]))
+
+
+def record(result="passed", runs=3, passed=None, **over):
+    item = {"id": candidate_id(), "result": result, "runs": runs}
+    item["passed"] = (runs if result == "passed" else 0) if passed is None else passed
+    if result == "failed":
+        item["failed_at"] = {"line": line_of(IT, ".statusCode(302);"), "text": ".statusCode(302);"}
+    item.update(over)
+    return item
 
 
 def imports_of(path):
@@ -145,8 +163,10 @@ class PathTest(unittest.TestCase):
             self.assertFalse(jr.is_test_code("src/test/java/api/ApiSupport.java", set(), [whole]))
             self.assertTrue(jr.is_test_code("a/B.java", {"a/B.java"}, [whole]))
 
+
+class NeverOpensOutsideRootTest(unittest.TestCase):
     def test_req_026_never_opens_outside_root(self):
-        """REQ-026: no file outside --root is opened while verifying or looking for missing verdicts."""
+        """REQ-026: no file outside --root is opened while verifying or looking for missing tests."""
         with tempfile.TemporaryDirectory() as work:
             repo = os.path.join(work, "repo")
             shutil.copytree(ROOT, repo)
@@ -155,18 +175,12 @@ class PathTest(unittest.TestCase):
                 handle.write("class Secret {}\n")
             link = "src/main/java/demo/Link.java"
             os.symlink(secret, os.path.join(repo, link))
-
-            def citing(product_file=CONTROLLER, evidence_file=None):
-                item = good_entry("does-not-guard")
-                item["product"]["file"] = product_file
-                if evidence_file:
-                    item["evidence"]["file"] = evidence_file
-                return item
-
-            entries = [citing(product_file=secret), citing(product_file="../Secret.java"),
-                       citing(product_file=link), citing(evidence_file="../Secret.java"),
-                       dict(good_entry("guards"), file="../Secret.java")]
-            run = {"scope": {"files": [IT, "../Secret.java", secret, link]}, "tests": entries}
+            tests = [test_entry(defect(product=dict(defect()["product"], file=secret))),
+                     test_entry(defect(product=dict(defect()["product"], file="../Secret.java"))),
+                     test_entry(defect(product=dict(defect()["product"], file=link))),
+                     test_entry(defect(assertion={"file": "../Secret.java", "line": 1, "text": "class"})),
+                     test_entry(file="../Secret.java")]
+            run = {"scope": {"files": [IT, "../Secret.java", secret, link]}, "tests": tests}
             opened = []
             real_open = builtins.open
 
@@ -181,250 +195,262 @@ class PathTest(unittest.TestCase):
             self.assertTrue(opened)
             for path in opened:
                 self.assertEqual(os.path.commonpath([repo_real, path]), repo_real, path)
-            self.assertEqual(verified, [])
-            self.assertEqual(len(dropped), len(entries))
+            self.assertEqual(sum(len(item.get("defects", [])) for item in verified), 0)
+            self.assertGreaterEqual(len(dropped), len(tests))
 
 
-class ValidateEntryTest(unittest.TestCase):
+class ValidateTest(unittest.TestCase):
     def test_good_entries(self):
-        for verdict in ("guards", "does-not-guard"):
-            self.assertIsNone(jr.validate_entry(good_entry(verdict)))
+        self.assertIsNone(jr.validate_test(test_entry()))
+        self.assertIsNone(jr.validate_test(test_entry(defects=None) if False else {
+            "test": "A.b", "file": IT, "line": 1, "claim": "x", "reason": "처리 코드를 찾지 못했다"}))
+        self.assertIsNone(jr.validate_defect(defect("pass")))
+        self.assertIsNone(jr.validate_defect(defect("fail")))
 
-    def test_blank_evidence_is_invalid(self):
-        entry = good_entry("does-not-guard")
-        entry["evidence"]["text"] = "   "
-        self.assertIn("evidence", jr.validate_entry(entry))
+    def test_test_entry_needs_defects_or_a_reason(self):
+        item = test_entry()
+        del item["defects"]
+        self.assertIn("defects 또는 reason", jr.validate_test(item))
+        self.assertIn("defects", jr.validate_test(test_entry(defects=[])))
 
-    def test_boolean_is_not_a_line_number(self):
-        self.assertIn("line", jr.validate_entry(dict(good_entry("guards"), line=True)))
+    def test_bad_defects(self):
+        for change in ({"expect": "maybe"}, {"defect": ""}, {"why": None}, {"product": {"line": 1, "text": "x"}},
+                       {"assertion": {"line": 0, "text": "x"}}):
+            self.assertTrue(jr.validate_defect(dict(defect("fail"), **change)), change)
 
-    def test_empty_confirmation_command_is_allowed(self):
-        entry = dict(good_entry("does-not-guard"), confirmation={"status": "not-run", "command": "", "note": ""})
-        self.assertIsNone(jr.validate_entry(entry))
+    def test_a_defect_the_test_lets_through_needs_a_fix(self):
+        item = defect("pass")
+        del item["fix"]
+        self.assertIn("fix", jr.validate_defect(item))
 
-    def test_unknown_confirmation_status(self):
-        entry = dict(good_entry("does-not-guard"), confirmation={"status": "done"})
-        self.assertIn("confirmation", jr.validate_entry(entry))
+    def test_unknown_kind_becomes_other(self):
+        item = defect("pass", kind="brand-new-kind")
+        self.assertIsNone(jr.validate_defect(item))
+        self.assertEqual(item["kind"], "other")
 
-    def test_non_object(self):
-        self.assertTrue(jr.validate_entry("guards"))
+    def test_confirmation_records(self):
+        self.assertIsNone(jr.validate_confirmation(record()))
+        for change in ({"result": "maybe"}, {"id": ""}, {"runs": -1}, {"passed": "x"}, {"note": 3},
+                       {"failed_at": {"line": 0, "text": "x"}}):
+            self.assertTrue(jr.validate_confirmation(dict(record(), **change)), change)
 
 
-class EvidenceTest(unittest.TestCase):
-    def test_matches_line_order(self):
-        lines = ["x", "same", "y", "same", "z"]
-        self.assertEqual(jr.matches_line(lines, 3, "same"), 2)
-        self.assertEqual(jr.matches_line(lines, 4, "same"), 4)
-        self.assertIsNone(jr.matches_line(lines, 3, "nope"))
-        self.assertIsNone(jr.matches_line(lines, 3, "  "))
+class VerifyRunTest(unittest.TestCase):
+    def verify(self, *tests, **top):
+        return jr.verify_run(raw_run(*tests, **top), ROOT, [])
 
-    def test_whitespace_runs_are_collapsed(self):
-        self.assertEqual(jr.matches_line(["  owners.save( owner )  ;"], 1, "owners.save(  owner ) ;"), 1)
-        self.assertIsNone(jr.matches_line(["owners.save(owner);"], 1, "owners.save( owner );"))
+    def test_good_run(self):
+        tests, dropped = self.verify()
+        self.assertEqual(dropped, [])
+        self.assertEqual(len(tests[0]["defects"]), 1)
 
-    def test_crlf_and_bad_bytes(self):
-        with tempfile.TemporaryDirectory() as work:
-            shutil.copytree(ROOT, os.path.join(work, "repo"))
-            repo = os.path.join(work, "repo")
-            product = "src/main/java/demo/Crlf.java"
-            with open(os.path.join(repo, product), "wb") as handle:
-                handle.write(b"class Crlf {\r\n  // \xff\xfe broken bytes\r\n  int limit = 30;\r\n}\r\n")
-            entry = good_entry("does-not-guard")
-            entry["product"] = {"file": product, "line": 3, "text": "int limit = 30;"}
-            verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [entry]}, repo, [])
-            self.assertEqual(dropped, [])
-            self.assertEqual(verified[0]["verdict"], "does-not-guard")
+    def test_line_numbers_are_corrected_within_two_lines(self):
+        shifted = defect(product=dict(defect()["product"], line=defect()["product"]["line"] + 2))
+        tests, dropped = self.verify(test_entry(shifted))
+        self.assertEqual(dropped, [])
+        self.assertEqual(tests[0]["defects"][0]["product"]["line"], defect()["product"]["line"])
+
+    def test_product_line_that_is_not_there_drops_the_defect_and_leaves_a_reason(self):
+        tests, dropped = self.verify(test_entry(defect(product=dict(defect()["product"], text="no such line"))))
+        self.assertIn("product가 그 줄에 없다", dropped[0]["reason"])
+        self.assertNotIn("defects", tests[0])
+        self.assertIn("근거", tests[0]["reason"])
+
+    def test_assertion_line_that_is_not_there_is_dropped(self):
+        tests, dropped = self.verify(test_entry(defect(assertion={"line": 19, "text": "nothing like this"})))
+        self.assertIn("assertion이 그 줄에 없다", dropped[0]["reason"])
+
+    def test_product_in_test_code_is_dropped(self):
+        bad = defect(product={"file": IT, "line": 1, "text": "package"})
+        tests, dropped = self.verify(test_entry(bad))
+        self.assertIn("테스트 코드", dropped[0]["reason"])
+
+    def test_one_bad_defect_does_not_drop_the_good_one(self):
+        bad = defect(product=dict(defect()["product"], text="no such line"))
+        tests, dropped = self.verify(test_entry(bad, defect("fail")))
+        self.assertEqual(len(tests[0]["defects"]), 1)
+        self.assertEqual(len(dropped), 1)
+
+    def test_file_outside_scope_is_dropped(self):
+        tests, dropped = self.verify(test_entry(), files=["src/test/java/api/FormsIT.java"])
+        self.assertEqual(tests, [])
+        self.assertIn("범위 밖", dropped[0]["reason"])
+
+    def test_unknown_method_is_dropped(self):
+        tests, dropped = self.verify(test_entry(test="OwnerApiIT.nothingLikeIt"))
+        self.assertEqual(tests, [])
+        self.assertIn("메서드를 찾지 못함", dropped[0]["reason"])
+
+    def test_same_test_twice_in_one_run_is_dropped(self):
+        tests, dropped = self.verify(test_entry(), test_entry())
+        self.assertEqual(len(tests), 1)
+        self.assertIn("중복", dropped[0]["reason"])
+
+    def test_a_test_with_only_a_reason_is_kept(self):
+        item = {"test": "OwnerApiIT.updatePersists", "file": IT, "line": 1, "claim": "x", "reason": "외부 라이브러리 동작"}
+        tests, dropped = self.verify(item)
+        self.assertEqual(dropped, [])
+        self.assertEqual(tests[0]["reason"], "외부 라이브러리 동작")
+        self.assertEqual(tests[0]["line"], line_of(IT, "void updatePersists()"))
 
 
 class MergeTest(unittest.TestCase):
-    def test_path_spelling_merges(self):
-        first, second = raw_run("guards"), raw_run("guards")
-        second["tests"][0]["file"] = "./" + second["tests"][0]["file"]
-        second["scope"]["files"] = ["./" + IT]
-        report = jr.build_report([first, second], ROOT, 2, [])
-        self.assertEqual((len(report["tests"]), len(report["disputed"])), (1, 0))
-        self.assertEqual(report["scope"]["files"], [IT])
+    def merged(self, *runs):
+        verified = [jr.verify_run(run, ROOT, [], number)[0] for number, run in enumerate(runs, 1)]
+        return jr.merge_runs(verified)
 
-    def test_same_method_name_in_two_files(self):
-        with tempfile.TemporaryDirectory() as work:
-            repo = os.path.join(work, "repo")
-            shutil.copytree(ROOT, repo)
-            twin = "src/test/java/api/OtherIT.java"
-            shutil.copyfile(os.path.join(repo, IT), os.path.join(repo, twin))
-            run = raw_run("guards", files=[IT, twin])
-            run["tests"].append(dict(good_entry("does-not-guard"), test="OtherIT.updatePersists", file=twin))
-            report = jr.build_report([run], repo, 1, [])
-            verdicts = {item["file"]: item["verdict"] for item in report["tests"]}
-            self.assertEqual(verdicts, {IT: "guards", twin: "does-not-guard"})
+    def test_same_product_line_from_two_runs_is_one_candidate(self):
+        merged = self.merged(raw_run(test_entry(defect("pass"))),
+                             raw_run(test_entry(defect("fail", defect="저장 호출을 건너뛴다"))))
+        (test,) = merged.values()
+        self.assertEqual(len(test["candidates"]), 1)
+        candidate = next(iter(test["candidates"].values()))
+        self.assertEqual([entry["expect"] for entry in candidate["predicted"]], ["pass", "fail"])
+        self.assertEqual(candidate["id"], candidate_id())
 
-    def test_null_fields_the_verdict_does_not_use_are_ignored(self):
-        guards = dict(good_entry("guards"), evidence={"file": None}, why=None, fix=None)
-        verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [guards]}, ROOT, [])
-        self.assertEqual(dropped, [])
-        self.assertEqual(verified[0]["verdict"], "guards")
+    def test_different_product_lines_are_two_candidates(self):
+        other = defect("fail", product={"file": CONTROLLER, "line": line_of(CONTROLLER, "owner.setId(ownerId);"),
+                                        "text": "owner.setId(ownerId);"})
+        merged = self.merged(raw_run(test_entry(defect("pass"))), raw_run(test_entry(other)))
+        (test,) = merged.values()
+        self.assertEqual(len(test["candidates"]), 2)
 
-    def guards_with_product(self, **changes):
-        product = {"file": CONTROLLER, "line": line_of(CONTROLLER, "owners.save(owner);"), "text": "owners.save(owner);"}
-        product.update(changes)
-        return dict(good_entry("guards"), product=product)
+    def test_different_notes_are_kept_once_each(self):
+        merged = self.merged(raw_run(test_entry(defect("pass", note="가"))), raw_run(test_entry(defect("pass", note="가"))),
+                             raw_run(test_entry(defect("pass", note="나"))))
+        candidate = next(iter(next(iter(merged.values()))["candidates"].values()))
+        self.assertEqual(candidate["notes"], ["가", "나"])
 
-    def test_guards_may_name_the_line_the_defect_goes_in(self):
-        verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [self.guards_with_product()]}, ROOT, [])
-        self.assertEqual((dropped, verified[0]["verdict"]), ([], "guards"))
-        self.assertEqual(verified[0]["product"]["text"], "owners.save(owner);")
 
-    def test_guards_product_line_that_is_not_there_is_dropped(self):
-        entry = self.guards_with_product(text="no such line")
-        verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [entry]}, ROOT, [])
-        self.assertEqual(verified[0]["verdict"], "cannot-judge")
-        self.assertIn("product가 그 줄에 없다", dropped[0]["reason"])
+class VerdictTest(unittest.TestCase):
+    def report(self, records, *tests):
+        return jr.build_report([raw_run(*tests)], ROOT, [], records)
 
-    def test_guards_product_in_test_code_is_dropped(self):
-        entry = self.guards_with_product(file=IT, line=1, text="package")
-        verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [entry]}, ROOT, [])
-        self.assertEqual(verified[0]["verdict"], "cannot-judge")
-        self.assertIn("테스트 코드", dropped[0]["reason"])
+    def verdict(self, records, *tests):
+        return self.report(records, *tests)["tests"][0]["verdict"]
 
-    def test_unread_that_is_not_a_list_is_ignored(self):
-        for value in (True, 1, "x", {"file": "a"}):
-            run = raw_run("guards")
-            run["unread"] = value
-            self.assertEqual(jr.build_report([run], ROOT, 1, [])["unread"], [])
+    def test_no_records_means_unverified(self):
+        report = self.report([])
+        self.assertEqual(report["tests"][0]["verdict"], "unverified")
+        self.assertIn("실행하지 않음", report["tests"][0]["reason"])
+        self.assertEqual(report["summary"]["executed"], 0)
 
-    def test_unread_file_with_unknown_extension_is_listed_once(self):
-        run = raw_run("guards", files=[IT, "pytests/test_sample.py"])
-        run["unread"] = [{"file": "pytests/test_sample.py", "reason": "프로필 없음"}]
-        report = jr.build_report([run], ROOT, 1, [])
-        self.assertEqual(report["unread"], [{"file": "pytests/test_sample.py", "reason": "프로필 없음"}])
-        self.assertEqual(report["unchecked_files"], [])
+    def test_a_defect_that_passed_is_does_not_guard(self):
+        self.assertEqual(self.verdict([record("passed")]), "does-not-guard")
 
-    def test_unread_is_normalized_deduplicated_and_sorted(self):
-        first, second = raw_run("guards"), raw_run("guards")
-        first["unread"] = [{"file": "./b/B.java", "reason": "프로필 없음"}, "junk", {"file": "a/A.java"}]
-        second["unread"] = [{"file": "b/B.java", "reason": "다른 이유"}, {"file": "a/A.java", "reason": "프로필 없음"}]
-        report = jr.build_report([first, second], ROOT, 2, [])
-        self.assertEqual(report["unread"], [{"file": "a/A.java", "reason": "프로필 없음"},
-                                            {"file": "b/B.java", "reason": "프로필 없음"}])
+    def test_a_defect_that_failed_is_guards(self):
+        self.assertEqual(self.verdict([record("failed", runs=3, passed=0)]), "guards")
+
+    def test_one_surviving_defect_outweighs_a_caught_one(self):
+        other = defect("fail", product={"file": CONTROLLER, "line": line_of(CONTROLLER, "owner.setId(ownerId);"),
+                                        "text": "owner.setId(ownerId);"})
+        item = test_entry(defect("pass"), other)
+        other_id = jr.candidate_id(item, other["product"])
+        records = [record("failed", passed=0), dict(record("passed"), id=other_id)]
+        self.assertEqual(self.verdict(records, item), "does-not-guard")
+
+    def test_inconclusive_and_not_run_stay_unverified_with_the_note(self):
+        for result in ("inconclusive", "not-run"):
+            report = self.report([record(result, runs=0, passed=0, note="서비스가 뜨지 않음")])
+            self.assertEqual(report["tests"][0]["verdict"], "unverified")
+            self.assertIn("서비스가 뜨지 않음", report["tests"][0]["reason"])
+
+    def test_unknown_id_is_dropped(self):
+        report = self.report([dict(record(), id="nope")])
+        self.assertEqual(report["summary"]["dropped"], 1)
+        self.assertEqual(report["tests"][0]["verdict"], "unverified")
+
+    def test_a_record_that_does_not_add_up_is_inconclusive(self):
+        cases = [record("passed", runs=3, passed=2), record("failed", runs=3, passed=3), record("passed", runs=1, passed=2)]
+        for item in cases:
+            report = self.report([item])
+            self.assertEqual(report["tests"][0]["verdict"], "unverified", item)
+            self.assertIn("서로 맞지 않는다", report["tests"][0]["reason"])
+
+    def test_a_failing_line_that_is_not_there_is_inconclusive(self):
+        item = dict(record("failed", passed=0), failed_at={"line": 19, "text": "nothing like this"})
+        report = self.report([item])
+        self.assertEqual(report["tests"][0]["verdict"], "unverified")
+        self.assertIn("failed_at", report["tests"][0]["reason"])
+
+    def test_the_readers_expectation_is_shown_but_does_not_decide(self):
+        text = jr.render_markdown(self.report([record("passed")], test_entry(defect("fail"))))
+        self.assertIn("읽기 예측: 실패", text)
+        self.assertIn("지키지 않음", text)
+
+    def test_a_test_with_only_a_reason_is_unverified_with_it(self):
+        item = {"test": "OwnerApiIT.updatePersists", "file": IT, "line": 1, "claim": "x", "reason": "외부 라이브러리 동작"}
+        report = self.report([], item)
+        self.assertEqual((report["tests"][0]["verdict"], report["tests"][0]["reason"]), ("unverified", "외부 라이브러리 동작"))
 
 
 class ReportDetailsTest(unittest.TestCase):
-    def report(self, notes):
-        runs = []
-        for note in notes:
-            run = raw_run("guards")
-            if note:
-                run["tests"][0]["note"] = note
-            runs.append(run)
-        report = jr.build_report(runs, ROOT, len(runs), [])
-        return report, jr.render_markdown(report)
-
     def test_header_counts_tests_in_scope_and_judged(self):
-        report, text = self.report(["", ""])
+        report = jr.build_report([raw_run()], ROOT, [], [record("passed")])
+        text = jr.render_markdown(report)
         self.assertEqual(report["summary"]["judged"], 1)
         self.assertGreaterEqual(report["summary"]["tests_in_scope"], 1)
-        self.assertIn("테스트 메서드 %d개 중 1개 판정" % report["summary"]["tests_in_scope"], text)
+        self.assertIn("테스트 메서드 %d개 중 1개 대상" % report["summary"]["tests_in_scope"], text)
+        self.assertIn("결함 후보 1개 중 1개를 실행함", text)
 
-    def test_notes_that_differ_between_runs_are_all_shown(self):
-        report, text = self.report(["첫 번째 비고", "두 번째 비고"])
-        self.assertIn("[1회차] 첫 번째 비고", text)
-        self.assertIn("[2회차] 두 번째 비고", text)
-        self.assertEqual(report["summary"]["guards_with_note"], 1)
-        self.assertIn("지킴 1 (비고 있음 1)", text)
+    def test_guards_table_shows_the_failing_assertion_and_runs(self):
+        text = jr.render_markdown(jr.build_report([raw_run(test_entry(defect("fail")))], ROOT, [],
+                                                  [record("failed", runs=3, passed=0)]))
+        self.assertIn("## 지킴", text)
+        self.assertIn(".statusCode(302);", text)
+        self.assertIn("실패함 (3번 중 0번 통과)", text)
 
-    def test_same_note_is_shown_once_without_run_labels(self):
-        _, text = self.report(["같은 비고", "같은 비고"])
-        self.assertEqual(text.count("같은 비고"), 1)
-        self.assertNotIn("[1회차]", text)
+    def test_does_not_guard_section_has_defect_assertion_reason_and_fix(self):
+        text = jr.render_markdown(jr.build_report([raw_run()], ROOT, [], [record("passed")]))
+        for needle in ("## 지키지 않음", "owners.save(owner);", "수정 뒤 GET이 상태 코드만 본다", "고치는 방법",
+                       "3번 중 3번 통과", "write-not-read-back"):
+            self.assertIn(needle, text)
 
-    def test_a_note_only_one_run_wrote_is_labelled(self):
-        _, text = self.report(["하나만 쓴 비고", ""])
-        self.assertIn("[1회차] 하나만 쓴 비고", text)
+    def test_missing_tests_are_listed(self):
+        report = jr.build_report([raw_run()], ROOT, [], [])
+        self.assertEqual({item["test"] for item in report["missing"]},
+                         {"OwnerApiIT.createReturnsId", "OwnerApiIT.invalidAmount", "OwnerApiIT.skipped"})
 
-    def test_no_note_no_marker_in_the_header(self):
-        report, text = self.report(["", ""])
-        self.assertEqual(report["summary"]["guards_with_note"], 0)
-        self.assertNotIn("비고 있음", text)
+    def test_unread_files_are_listed_once(self):
+        run = raw_run(unread=[{"file": "src/test/java/demo/PriceCalculatorTest.java", "reason": "프로필 없음"}])
+        report = jr.build_report([run], ROOT, [], [])
+        self.assertEqual(report["unread"], [{"file": "src/test/java/demo/PriceCalculatorTest.java", "reason": "프로필 없음"}])
 
-
-class GuardsConfirmationTest(unittest.TestCase):
-    def run_with(self, status):
-        run = raw_run("guards")
-        run["tests"][0]["confirmation"] = {"status": status, "note": "결함을 넣고 돌림"}
-        run["mode"] = "confirm"
-        return jr.build_report([run], ROOT, 1, [])
-
-    def test_confirmed_guard_stays_a_guard_and_shows_in_the_table(self):
-        report = self.run_with("confirmed")
-        text = jr.render_markdown(report)
-        self.assertEqual(report["summary"]["guards"], 1)
-        self.assertIn("실행으로 확인(실패함)", text)
-        self.assertEqual(report["summary"]["confirmations"], {"confirmed": 1})
-
-    def test_refuted_guard_moves_to_the_refuted_section(self):
-        report = self.run_with("refuted")
-        text = jr.render_markdown(report)
-        self.assertEqual((report["summary"]["guards"], report["summary"]["refuted"]), (0, 1))
-        self.assertIn("지킴으로 판정", text)
-
-    def test_unrun_guard_says_so(self):
-        text = jr.render_markdown(self.run_with("not-run"))
-        self.assertIn("실행 안 함", text)
-
-
-class ConfirmationOutranksVotesTest(unittest.TestCase):
-    def runs(self, first, second, status):
-        a, b = raw_run(first), raw_run(second)
-        for run, verdict in ((a, first), (b, second)):
-            if verdict == "does-not-guard" and status:
-                run["tests"][0]["confirmation"] = {"status": status, "note": "실행함"}
-        return jr.build_report([a, b], ROOT, 2, [])
-
-    def test_split_vote_resolved_by_a_confirmed_defect(self):
-        report = self.runs("does-not-guard", "guards", "confirmed")
-        self.assertEqual([item["verdict"] for item in report["tests"]], ["does-not-guard"])
-        self.assertEqual(report["disputed"], [])
-        self.assertEqual(report["tests"][0]["agree"], "1/2")
-
-    def test_split_vote_resolved_by_a_refuted_defect(self):
-        report = self.runs("does-not-guard", "guards", "refuted")
-        self.assertEqual(report["tests"], [])
-        self.assertEqual(len(report["refuted"]), 1)
-        self.assertEqual(report["disputed"], [])
-
-    def test_split_vote_without_a_confirmation_stays_disputed(self):
-        report = self.runs("does-not-guard", "guards", None)
-        self.assertEqual(len(report["disputed"]), 1)
-        self.assertEqual(report["tests"], [])
-
-    def test_inconclusive_confirmation_does_not_decide(self):
-        report = self.runs("does-not-guard", "guards", "inconclusive")
-        self.assertEqual(len(report["disputed"]), 1)
+    def test_candidate_ids_are_stable_and_unique(self):
+        report = jr.build_report([raw_run(), raw_run()], ROOT, [], [])
+        ids = [c["id"] for item in report["tests"] for c in item["defects"]]
+        self.assertEqual(ids, [candidate_id()])
 
 
 class MainTest(unittest.TestCase):
-    def run_main(self, runs, *args):
+    def run_main(self, runs, *args, records=None):
         with tempfile.TemporaryDirectory() as work:
             paths = []
             for number, run in enumerate(runs):
                 paths.append(os.path.join(work, f"run{number}.json"))
                 with open(paths[-1], "w", encoding="utf-8") as handle:
                     json.dump(run, handle)
+            extra = []
+            if records is not None:
+                path = os.path.join(work, "confirmations.json")
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump({"confirmations": records}, handle)
+                extra = ["--confirmations", path]
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 try:
-                    code = jr.main(paths + ["--root", ROOT, *args])
+                    code = jr.main(paths + ["--root", ROOT, *extra, *args])
                 except SystemExit as stop:
                     code = stop.code
             return code, out.getvalue(), err.getvalue()
 
-    def test_min_agree_out_of_range(self):
-        for value in ("0", "3"):
-            code, _, err = self.run_main([raw_run("guards"), raw_run("guards")], "--min-agree", value)
-            self.assertEqual(code, 2)
-            self.assertIn("--min-agree", err)
+    def test_min_agree_is_gone(self):
+        code, _, err = self.run_main([raw_run()], "--min-agree", "2")
+        self.assertEqual(code, 2)
+        self.assertIn("--min-agree", err)
 
     def test_product_root_outside_root_is_refused(self):
-        code, _, err = self.run_main([raw_run("guards")], "--product-root", "../elsewhere")
+        code, _, err = self.run_main([raw_run()], "--product-root", "../elsewhere")
         self.assertEqual(code, 2)
         self.assertIn("--product-root", err)
 
@@ -432,7 +458,7 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             path = os.path.join(work, "run.json")
             with open(path, "w", encoding="utf-8") as handle:
-                json.dump(raw_run("guards"), handle)
+                json.dump(raw_run(), handle)
             err = io.StringIO()
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
                 code = jr.main([path, "--root", os.path.join(work, "nope"), "--allow-empty"])
@@ -440,16 +466,49 @@ class MainTest(unittest.TestCase):
         self.assertIn("--root", err.getvalue())
 
     def test_unwritable_output_path_is_exit_2(self):
-        code, _, err = self.run_main([raw_run("guards")], "--out-md", os.path.join(ROOT, "no-such-dir", "o.md"))
+        code, _, err = self.run_main([raw_run()], "--out-md", os.path.join(ROOT, "no-such-dir", "o.md"))
         self.assertEqual(code, 2)
         self.assertIn("judge_report:", err)
 
+    def test_confirmations_file_that_is_not_json_is_exit_2(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = os.path.join(work, "run.json")
+            bad = os.path.join(work, "c.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(raw_run(), handle)
+            with open(bad, "w", encoding="utf-8") as handle:
+                handle.write("not json")
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = jr.main([path, "--root", ROOT, "--confirmations", bad])
+        self.assertEqual(code, 2)
+
     def test_summary_line(self):
         with tempfile.TemporaryDirectory() as work:
-            code, out, _ = self.run_main([raw_run("guards")], "--out-json", os.path.join(work, "o.json"))
+            code, out, _ = self.run_main([raw_run()], "--out-json", os.path.join(work, "o.json"), records=[record("passed")])
         self.assertEqual(code, 0)
-        self.assertEqual(out.strip(), "claim-mutation-judge: 1 guards, 0 does-not-guard, 0 untestable, 0 cannot-judge, "
-                                      "0 refuted, 0 disputed, 3 missing, 0 dropped (1 runs, min-agree 1)")
+        self.assertEqual(out.strip(), "claim-mutation-judge: 0 guards, 1 does-not-guard, 0 unverified, 3 missing, "
+                                      "0 dropped (1 of 1 defects run, 1 judging runs)")
+
+    def test_no_test_entry_in_any_run_is_exit_2_unless_allowed(self):
+        empty = raw_run(files=[IT])
+        empty["tests"] = []
+        code, _, err = self.run_main([empty])
+        self.assertEqual(code, 2)
+        self.assertEqual(self.run_main([empty], "--allow-empty")[0], 0)
+
+    def test_confirm_env_is_passed_through(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = os.path.join(work, "run.json")
+            conf = os.path.join(work, "c.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(raw_run(), handle)
+            with open(conf, "w", encoding="utf-8") as handle:
+                json.dump({"confirmations": [record("passed")], "confirm_env": {"copy": "/tmp/x", "port": 1}}, handle)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                jr.main([path, "--root", ROOT, "--confirmations", conf, "--format", "json"])
+        self.assertEqual(json.loads(out.getvalue())["confirm_env"], {"copy": "/tmp/x", "port": 1})
 
 
 class StdlibOnlyTest(unittest.TestCase):

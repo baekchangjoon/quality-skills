@@ -1,31 +1,43 @@
 #!/usr/bin/env python3
-"""Check and merge claim-mutation-judge run results, then write the report.
+"""Check and merge claim-mutation-judge results, then write the report.
 
-A claim-mutation-judge run is a model's verdict for each test method: does the test fail
-when the product code it claims to guard is broken? This script does not judge.
-It only does the parts that must be the same on every run:
+Two kinds of input, both written by agents:
 
-  1. Read:     each input file holds one run result (a ```json fenced block or
+  * judging runs (run1.json, run2.json ...): for each test method, the defects a
+    reader would inject (the product line, what to change, whether the test is
+    expected to fail or to pass) and why;
+  * confirmations (--confirmations): what happened when the calling session
+    injected each defect into a throwaway copy and ran the test.
+
+A verdict comes only from a run: a test is `does-not-guard` when a defect it
+claims to guard passed the test, `guards` when every defect that was run failed
+it on the assertion about its claim, and `unverified` otherwise. What the readers
+expected is shown next to the result and never counted. This script does not judge.
+It does the parts that must be the same on every run:
+
+  1. Read:     each input file holds one JSON document (a ```json fenced block or
                bare JSON). Unreadable input ends with exit 2.
-  2. Shape:    an entry with a missing field, a wrong type or an unknown value is
-               dropped, and so is an entry for a file that is not in scope.files.
-               A path that points outside --root is never opened.
-  3. Evidence: the test method must be declared in its file, and the quoted test
-               line and product line must be in the files (within 2 lines). A
-               finding whose evidence is wrong becomes "cannot-judge".
-  4. Merge:    with several runs, a verdict is kept only when --min-agree runs
-               gave it. The rest are listed as disputed.
-  5. Missing:  test methods in scope.files that got no verdict are listed.
-  6. Output:   merged JSON and a Markdown report.
+  2. Shape:    an entry or a defect with a missing field, a wrong type or an
+               unknown value is dropped, and so is an entry for a file that is not
+               in scope.files. A path that points outside --root is never opened.
+  3. Evidence: the test method must be declared in its file, and the quoted
+               assertion and product lines must be in the files (within 2 lines).
+  4. Merge:    defects of the same test on the same product line are one candidate,
+               whichever run named it. Each candidate gets an id, which the
+               confirmations use.
+  5. Records:  a confirmation must name a known candidate, add up (passed runs
+               against runs), and quote a failing line that exists.
+  6. Missing:  test methods in scope.files that no run mentions are listed.
+  7. Output:   merged JSON and a Markdown report.
 
 Usage:
-  judge_report.py run1.json [run2.json ...] [--root DIR] [--min-agree N]
+  judge_report.py run1.json [run2.json ...] [--root DIR] [--confirmations PATH]
                   [--out-json PATH] [--out-md PATH] [--format json|markdown]
                   [--product-root DIR ...] [--allow-empty]
 
-Exit codes: 0 report written (findings never fail the run: verdicts are advisory),
-2 unreadable input, bad option, unwritable output path, or no test was judged (unless --allow-empty).
-Works on Python 3.8+, standard library only.
+Exit codes: 0 report written (findings never fail the run: the report is advisory),
+2 unreadable input, bad option, unwritable output path, or no test entry in any run
+(unless --allow-empty). Python 3.8+, standard library only.
 """
 import argparse
 import json
@@ -33,14 +45,13 @@ import os
 import re
 import sys
 
-VERDICTS = ("guards", "does-not-guard", "untestable", "cannot-judge")
+VERDICTS = ("guards", "does-not-guard", "unverified")
 KINDS = ("loose-status", "same-response-other-rule", "write-not-read-back", "non-discriminating-text",
          "existence-only", "claim-not-asserted", "no-assertion", "other")
-CONFIDENCES = ("high", "medium")
-CONFIRM_STATUSES = ("confirmed", "refuted", "inconclusive", "not-run")
-# When agreeing runs carry different confirmation records, the earliest of these wins:
-# one run that saw the test fail with the defect in place refutes the finding.
-CONFIRM_ORDER = ("refuted", "confirmed", "inconclusive", "not-run")
+EXPECTS = ("fail", "pass")
+RESULTS = ("passed", "failed", "inconclusive", "not-run")
+RESULT_LABELS = {"passed": "통과함", "failed": "실패함", "inconclusive": "확인 못 함", "not-run": "실행 안 함"}
+EXPECT_LABELS = {"fail": "실패", "pass": "통과"}
 LINE_SLACK = 2
 LINE_OFFSETS = (0, -1, 1, -2, 2)
 TEST_DIR_NAMES = {"test", "tests", "it", "integrationTest", "testFixtures"}
@@ -246,10 +257,10 @@ def _check_located(entry, field, need_file):
             return _bad(field + ".file")
     return None
 
+# ---- entry shape -------------------------------------------------------------
 
-def validate_entry(entry):
-    """None when the entry has the fields its verdict needs, else the reason.
-    An unknown kind is rewritten to "other" in place."""
+def validate_test(entry):
+    """None when a test entry has the fields it needs, else the reason."""
     if not isinstance(entry, dict):
         return "항목이 객체가 아니다"
     for field in ("test", "file", "claim"):
@@ -257,48 +268,62 @@ def validate_entry(entry):
             return _bad(field)
     if not is_line(entry.get("line")):
         return _bad("line")
-    verdict = entry.get("verdict")
-    if verdict not in VERDICTS:
-        return f"verdict 값이 틀리다: {verdict!r}"
     if not method_name(entry["test"]).strip():
         return "test에 메서드 이름이 없다"
-    if verdict == "guards":
-        if not is_text(entry.get("caught_defect")):
-            return _bad("caught_defect")
-        if "product" in entry:  # where the defect goes; the confirming step needs it
-            problem = _check_located(entry, "product", True)
-            if problem:
-                return problem
-    elif verdict == "does-not-guard":
-        if not is_text(entry.get("kind")):
-            return _bad("kind")
-        if entry["kind"] not in KINDS:
-            entry["kind"] = "other"
-        for field in ("surviving_defect", "why", "fix"):
-            if not is_text(entry.get(field)):
-                return _bad(field)
-        if entry.get("confidence") not in CONFIDENCES:
-            return _bad("confidence")
-        problem = _check_located(entry, "evidence", False) or _check_located(entry, "product", True)
-        if problem:
-            return problem
-    elif verdict == "untestable":
-        if not is_text(entry.get("why")):
-            return _bad("why")
-        problem = _check_located(entry, "product", True)
-        if problem:
-            return problem
-    elif not is_text(entry.get("why")):
-        return _bad("why")
+    if "defects" in entry:
+        if not isinstance(entry["defects"], list) or not entry["defects"]:
+            return _bad("defects")
+    elif not is_text(entry.get("reason")):
+        return _bad("defects 또는 reason")
     if "note" in entry and not isinstance(entry["note"], str):
         return _bad("note")
-    if "confirmation" in entry:
-        confirmation = entry["confirmation"]
-        if not isinstance(confirmation, dict) or confirmation.get("status") not in CONFIRM_STATUSES:
-            return _bad("confirmation.status")
-        for field in ("command", "note"):
-            if field in confirmation and not isinstance(confirmation[field], str):
-                return _bad("confirmation." + field)
+    return None
+
+
+def validate_defect(defect):
+    """None when a defect has the fields it needs, else the reason.
+    An unknown kind is rewritten to "other" in place."""
+    if not isinstance(defect, dict):
+        return "결함 항목이 객체가 아니다"
+    for field in ("defect", "why"):
+        if not is_text(defect.get(field)):
+            return _bad(field)
+    if defect.get("expect") not in EXPECTS:
+        return f"expect 값이 틀리다: {defect.get('expect')!r}"
+    problem = _check_located(defect, "product", True) or _check_located(defect, "assertion", False)
+    if problem:
+        return problem
+    if defect["expect"] == "pass":
+        if not is_text(defect.get("fix")):
+            return _bad("fix")
+        if not is_text(defect.get("kind")):
+            defect["kind"] = "other"
+        elif defect["kind"] not in KINDS:
+            defect["kind"] = "other"
+    for field in ("note", "fix"):
+        if field in defect and not isinstance(defect[field], str):
+            return _bad(field)
+    return None
+
+
+def validate_confirmation(item):
+    """None when a confirmation record has the fields it needs, else the reason."""
+    if not isinstance(item, dict):
+        return "기록이 객체가 아니다"
+    if not is_text(item.get("id")):
+        return _bad("id")
+    if item.get("result") not in RESULTS:
+        return f"result 값이 틀리다: {item.get('result')!r}"
+    for field in ("runs", "passed"):
+        if field in item and (not isinstance(item[field], int) or isinstance(item[field], bool) or item[field] < 0):
+            return _bad(field)
+    for field in ("command", "note"):
+        if field in item and not isinstance(item[field], str):
+            return _bad(field)
+    if "failed_at" in item:
+        problem = _check_located(item, "failed_at", False)
+        if problem:
+            return problem
     return None
 
 
@@ -332,36 +357,41 @@ def _declaration_line(lines, relative, name, wanted):
     return min(candidates, key=lambda line: (abs(line - wanted), line))
 
 
+def _locate(root, holder, default_file, fix_line=True):
+    """Check that holder's quoted text is on its line. Returns (found line or None, file)."""
+    relative = normalize_path(holder.get("file", default_file))
+    if inside_root(root, relative) is None:
+        return None, relative
+    lines = read_lines(root, relative)
+    found = matches_line(lines, holder["line"], holder["text"]) if lines else None
+    if found is not None and fix_line:
+        holder["line"] = found
+    return found, relative
+
+
 def verify_run(run, root, product_roots, run_number=1):
-    """Check every entry of one run against the repository.
+    """Check every test entry of one judging run against the repository.
 
-    Returns (entries, dropped). A finding whose evidence is wrong stays in entries
-    as "cannot-judge" and is also listed in dropped."""
+    Returns (tests, dropped). A defect whose evidence is wrong is dropped. A test left
+    with no defect is kept with a reason, so it shows as unverified."""
     scope_files = {normalize_path(item) for item in run["scope"]["files"]}
-    entries, dropped, seen = [], [], set()
+    tests, dropped, seen = [], [], set()
 
-    def drop(source, reason):
+    def drop(source, reason, defect=None):
         source = source if isinstance(source, dict) else {}
         dropped.append({"run": run_number, "file": str(source.get("file", "")),
-                        "test": str(source.get("test", "")), "reason": reason})
+                        "test": str(source.get("test", "")), "reason": reason
+                        + (": " + normalize(defect["defect"]) if isinstance(defect, dict) and is_text(defect.get("defect")) else "")})
 
     for raw in run["tests"]:
-        reason = validate_entry(raw)
+        reason = validate_test(raw)
         if reason:
             drop(raw, reason)
             continue
         item = json.loads(json.dumps(raw))
         item["file"] = normalize_path(item["file"])
-        located = [("file", item)]
-        used = {"does-not-guard": ("evidence", "product"), "untestable": ("product",),
-                "guards": ("product",) if "product" in item else ()}.get(item["verdict"], ())
-        for field in used:  # fields the verdict does not use are never read, whatever they hold
-            if "file" in item[field]:
-                item[field]["file"] = normalize_path(item[field]["file"])
-                located.append((field + ".file", item[field]))
-        outside = [field for field, holder in located if inside_root(root, holder["file"]) is None]
-        if outside:
-            drop(item, "저장소 밖의 경로: " + ", ".join(outside))
+        if inside_root(root, item["file"]) is None:
+            drop(item, "저장소 밖의 경로: file")
             continue
         if item["file"] not in scope_files:
             drop(item, "범위 밖의 파일: scope.files에 없다")
@@ -381,33 +411,39 @@ def verify_run(run, root, product_roots, run_number=1):
         item["line"] = declared
         seen.add(key)
 
-        problems = []
-        if item["verdict"] == "does-not-guard":
-            evidence = item["evidence"]
-            evidence_lines = read_lines(root, evidence.get("file", item["file"]))
-            found = matches_line(evidence_lines, evidence["line"], evidence["text"]) if evidence_lines else None
-            if found is None:
-                problems.append("evidence가 그 줄에 없다")
-            else:
-                evidence["line"] = found
-        if item["verdict"] in ("does-not-guard", "untestable") or (item["verdict"] == "guards" and "product" in item):
-            product = item["product"]
-            if is_test_code(product["file"], scope_files, product_roots):
+        kept = []
+        for defect in item.get("defects", []):
+            reason = validate_defect(defect)
+            if reason:
+                drop(item, reason, defect)
+                continue
+            defect["product"]["file"] = normalize_path(defect["product"]["file"])
+            if "file" in defect["assertion"]:
+                defect["assertion"]["file"] = normalize_path(defect["assertion"]["file"])
+            outside = [name for name, holder in (("product", defect["product"]), ("assertion", defect["assertion"]))
+                       if inside_root(root, holder.get("file", item["file"])) is None]
+            if outside:
+                drop(item, "저장소 밖의 경로: " + ", ".join(outside), defect)
+                continue
+            problems = []
+            if is_test_code(defect["product"]["file"], scope_files, product_roots):
                 problems.append("product.file이 테스트 코드다")
+            elif _locate(root, defect["product"], defect["product"]["file"])[0] is None:
+                problems.append("product가 그 줄에 없다")
+            if _locate(root, defect["assertion"], item["file"])[0] is None:
+                problems.append("assertion이 그 줄에 없다")
+            if problems:
+                drop(item, "근거 불일치: " + "; ".join(problems), defect)
+                continue
+            kept.append(defect)
+        if "defects" in item:
+            if kept:
+                item["defects"] = kept
             else:
-                product_lines = read_lines(root, product["file"])
-                found = matches_line(product_lines, product["line"], product["text"]) if product_lines else None
-                if found is None:
-                    problems.append("product가 그 줄에 없다")
-                else:
-                    product["line"] = found
-        if problems:
-            why = "근거 불일치: " + "; ".join(problems)
-            drop(item, why)
-            item = {"test": item["test"], "file": item["file"], "line": item["line"],
-                    "verdict": "cannot-judge", "claim": item["claim"], "why": why}
-        entries.append(item)
-    return entries, dropped
+                del item["defects"]
+                item["reason"] = "근거가 맞지 않아 결함 후보를 모두 버렸다"
+        tests.append(item)
+    return tests, dropped
 
 
 # ---- merging -----------------------------------------------------------------
@@ -416,62 +452,37 @@ def _sort_key(item):
     return (item["file"], item.get("line", 0), item["test"])
 
 
-VARIANT_FIELDS = ("note",)  # the other text fields differ only in wording between sessions
+def candidate_id(test, product):
+    return "%s::%s::%s:%s" % (test["file"], method_name(test["test"]), product["file"], product["line"])
 
 
-def _variants(agreeing_cast):
-    """Fields whose text differs between the runs that gave the winning verdict:
-    {field: [{"run": n, "text": ...}]}. Empty when the runs wrote the same thing."""
-    variants = {}
-    for field in VARIANT_FIELDS:
-        texts = [(number, normalize(item[field])) for number, item in agreeing_cast
-                 if isinstance(item.get(field), str) and normalize(item[field])]
-        if len({text for _, text in texts}) > 1 or (texts and len(texts) < len(agreeing_cast)):
-            variants[field] = [{"run": number, "text": text} for number, text in texts]
-    return variants
-
-
-def merge_runs(verified, min_agree):
-    """Merge the verified entries of several runs into (tests, disputed)."""
-    total = len(verified)
-    votes = {}
-    for number, entries in enumerate(verified, 1):
-        for item in entries:
-            votes.setdefault((item["file"], method_name(item["test"])), []).append((number, item))
-    tests, disputed = [], []
-    for cast in votes.values():
-        counts = {verdict: len([1 for _, item in cast if item["verdict"] == verdict]) for verdict in VERDICTS}
-        winners = [verdict for verdict in VERDICTS if counts[verdict] >= min_agree]
-        # A confirmation that ran the test with the defect in place outranks the votes.
-        decisive = [(number, item) for number, item in cast if item["verdict"] in ("does-not-guard", "guards")
-                    and item.get("confirmation", {}).get("status") in ("confirmed", "refuted")]
-        decisive.sort(key=lambda pair: pair[1]["verdict"] != "does-not-guard")  # a confirmed hole first
-        if decisive:
-            winners = [decisive[0][1]["verdict"]]
-        if len(winners) != 1:
-            first = cast[0][1]
-            disputed.append({"file": first["file"], "test": first["test"], "line": first["line"],
-                             "votes": [{"run": number, "verdict": item["verdict"]} for number, item in cast]})
-            continue
-        agreeing_cast = [(number, item) for number, item in cast if item["verdict"] == winners[0]]
-        if decisive:
-            decisive = [pair for pair in decisive if pair[1]["verdict"] == winners[0]]
-            agreeing_cast = decisive + [pair for pair in agreeing_cast if pair not in decisive]
-        agreeing = [item for _, item in agreeing_cast]
-        chosen = dict(agreeing[0])
-        chosen["agree"] = f"{len(agreeing)}/{total}"
-        variants = _variants(agreeing_cast)
-        if variants:
-            chosen["variants"] = variants
-        confirmations = [item["confirmation"] for item in agreeing if "confirmation" in item]
-        if confirmations:
-            chosen["confirmation"] = min(confirmations, key=lambda record: CONFIRM_ORDER.index(record["status"]))
-        tests.append(chosen)
-    return sorted(tests, key=_sort_key), sorted(disputed, key=_sort_key)
+def merge_runs(verified):
+    """One entry per test across the runs, with its candidate defects (same product line = one candidate)."""
+    merged = {}
+    for number, tests in enumerate(verified, 1):
+        for item in tests:
+            key = (item["file"], method_name(item["test"]))
+            target = merged.setdefault(key, {"test": item["test"], "file": item["file"], "line": item["line"],
+                                              "claim": item["claim"], "candidates": {}, "reasons": []})
+            for defect in item.get("defects", []):
+                where = (defect["product"]["file"], defect["product"]["line"])
+                candidate = target["candidates"].get(where)
+                if candidate is None:
+                    candidate = dict(defect)
+                    candidate["id"] = candidate_id(item, defect["product"])
+                    candidate["predicted"] = []
+                    candidate["notes"] = []
+                    target["candidates"][where] = candidate
+                candidate["predicted"].append({"run": number, "expect": defect["expect"]})
+                if is_text(defect.get("note")) and normalize(defect["note"]) not in candidate["notes"]:
+                    candidate["notes"].append(normalize(defect["note"]))
+            if "reason" in item:
+                target["reasons"].append({"run": number, "reason": normalize(item["reason"])})
+    return merged
 
 
 def find_missing(scope_files, root, judged, unread_files=()):
-    """Test methods in scope.files with no verdict: (missing, unchecked_files)."""
+    """Test methods in scope.files that no run mentions: (missing, unchecked_files)."""
     missing, unchecked = [], []
     judged_files = {file for file, _ in judged}
     for relative in sorted(scope_files):
@@ -505,72 +516,126 @@ def _merge_unread(runs):
     return [{"file": file, "reason": merged[file]} for file in sorted(merged)]
 
 
-def build_report(runs, root, min_agree, product_roots):
+def apply_confirmations(merged, records, root):
+    """Attach each confirmation record to its candidate. Returns the records that were dropped."""
+    by_id = {}
+    for test in merged.values():
+        for candidate in test["candidates"].values():
+            by_id[candidate["id"]] = (test, candidate)
+    dropped = []
+    for position, record in enumerate(records, 1):
+        reason = validate_confirmation(record)
+        if reason:
+            dropped.append({"run": "확인", "file": "", "test": str(record.get("id", "")) if isinstance(record, dict) else "",
+                            "reason": f"확인 기록 {position}: {reason}"})
+            continue
+        if record["id"] not in by_id:
+            dropped.append({"run": "확인", "file": "", "test": record["id"], "reason": "확인 기록: 알 수 없는 id"})
+            continue
+        test, candidate = by_id[record["id"]]
+        record = json.loads(json.dumps(record))
+        notes = []
+        runs, passed = record.get("runs"), record.get("passed")
+        if runs is not None and passed is not None and passed > runs:
+            record["result"], notes = "inconclusive", ["기록이 서로 맞지 않는다: passed가 runs보다 크다"]
+        elif record["result"] == "passed" and runs is not None and passed is not None and passed != runs:
+            record["result"], notes = "inconclusive", ["기록이 서로 맞지 않는다: 일부 실행이 실패했는데 passed로 적혀 있다"]
+        elif record["result"] == "failed" and runs is not None and passed is not None and passed >= runs:
+            record["result"], notes = "inconclusive", ["기록이 서로 맞지 않는다: 모든 실행이 통과했는데 failed로 적혀 있다"]
+        elif record["result"] == "failed" and "failed_at" in record:
+            found, _ = _locate(root, record["failed_at"], test["file"])
+            if found is None:
+                record["result"], notes = "inconclusive", ["failed_at이 그 줄에 없다"]
+        if notes:
+            record["note"] = normalize((record.get("note", "") + " [" + "; ".join(notes) + "]"))
+        candidate["confirmation"] = record
+    return dropped
+
+
+def verdict_of(test):
+    results = [candidate.get("confirmation", {}).get("result") for candidate in test["candidates"].values()]
+    if "passed" in results:
+        return "does-not-guard"
+    if "failed" in results:
+        return "guards"
+    return "unverified"
+
+
+def unverified_reason(test):
+    parts = []
+    for candidate in test["candidates"].values():
+        record = candidate.get("confirmation")
+        if record is None:
+            parts.append("실행하지 않음")
+        else:
+            parts.append(RESULT_LABELS[record["result"]] + (": " + record["note"] if record.get("note") else ""))
+    if not parts:
+        parts = [item["reason"] for item in test["reasons"]] or ["결함 후보가 없다"]
+    return "; ".join(dict.fromkeys(parts))
+
+
+def build_report(runs, root, product_roots, confirmations=None):
     verified, dropped = [], []
     for number, run in enumerate(runs, 1):
-        entries, run_dropped = verify_run(run, root, product_roots, number)
-        verified.append(entries)
+        tests, run_dropped = verify_run(run, root, product_roots, number)
+        verified.append(tests)
         dropped.extend(run_dropped)
-    merged, disputed = merge_runs(verified, min_agree)
-    refuted = [item for item in merged if item.get("confirmation", {}).get("status") == "refuted"]
-    tests = [item for item in merged if item not in refuted]
+    merged = merge_runs(verified)
+    dropped.extend(apply_confirmations(merged, confirmations or [], root))
 
     scope_files = sorted({normalize_path(item) for run in runs for item in run["scope"]["files"]})
     unread = _merge_unread(runs)
-    judged = {(item["file"], method_name(item["test"])) for item in tests + disputed + refuted}
-    missing, unchecked = find_missing(scope_files, root, judged, {item["file"] for item in unread})
-
-    confirm = any(run.get("mode") == "confirm" for run in runs) or any("confirmation" in item for item in merged)
+    missing, unchecked = find_missing(scope_files, root, set(merged), {item["file"] for item in unread})
     tests_in_scope = 0
     for relative in scope_files:
         lines = read_lines(root, relative)
         methods = find_test_methods("\n".join(lines), os.path.splitext(relative)[1]) if lines is not None else None
         tests_in_scope += len(methods or [])
-    confirmations = {}
-    for item in tests + refuted:
-        status = item.get("confirmation", {}).get("status")
-        if status:
-            confirmations[status] = confirmations.get(status, 0) + 1
-    summary = {"runs": len(runs), "min_agree": min_agree, "tests_in_scope": tests_in_scope,
-               "judged": len(tests) + len(refuted) + len(disputed), "confirmations": confirmations}
+
+    tests = []
+    for test in sorted(merged.values(), key=_sort_key):
+        item = {"test": test["test"], "file": test["file"], "line": test["line"], "claim": test["claim"],
+                "verdict": verdict_of(test), "defects": list(test["candidates"].values())}
+        if item["verdict"] == "unverified":
+            item["reason"] = unverified_reason(test)
+        tests.append(item)
+
+    candidates = [candidate for test in tests for candidate in test["defects"]]
+    summary = {"runs": len(runs), "tests_in_scope": tests_in_scope, "judged": len(tests),
+               "candidates": len(candidates),
+               "executed": len([c for c in candidates if c.get("confirmation", {}).get("result") in ("passed", "failed")])}
     for verdict in VERDICTS:
         summary[verdict] = len([item for item in tests if item["verdict"] == verdict])
-    summary["guards_with_note"] = len([item for item in tests if item["verdict"] == "guards"
-                                       and (normalize(item.get("note", "")) or item.get("variants", {}).get("note"))])
-    summary.update({"refuted": len(refuted), "disputed": len(disputed), "missing": len(missing),
-                    "dropped": len(dropped)})
+    summary["missing"], summary["dropped"] = len(missing), len(dropped)
+    summary["results"] = {}
+    for candidate in candidates:
+        result = candidate.get("confirmation", {}).get("result")
+        if result:
+            summary["results"][result] = summary["results"].get(result, 0) + 1
+    env = next((run["confirm_env"] for run in runs if isinstance(run.get("confirm_env"), dict)), None)
     return {
         "skill": "claim-mutation-judge",
-        "mode": "confirm" if confirm else str(runs[0].get("mode") or "judge"),
         "profile": str(runs[0].get("profile") or ""),
         "scope": {"files": scope_files},
         "summary": summary,
         "tests": tests,
-        "refuted": refuted,
-        "disputed": disputed,
         "missing": missing,
         "dropped": dropped,
         "unread": unread,
         "unchecked_files": unchecked,
+        "confirm_env": env,
     }
 
 
 # ---- output ------------------------------------------------------------------
 
-CONFIRM_LABELS = {"confirmed": "확인됨", "refuted": "반증됨", "inconclusive": "확인 못 함", "not-run": "실행 안 함"}
-# For a guards verdict "confirmed" means the test failed with the defect in place.
-GUARD_CONFIRM_LABELS = {"confirmed": "실행으로 확인(실패함)", "inconclusive": "확인 못 함", "not-run": "실행 안 함"}
-
-
 def summary_line(report):
     summary = report["summary"]
-    return ("claim-mutation-judge: {guards} guards, {dng} does-not-guard, {untestable} untestable, {cannot} cannot-judge, "
-            "{refuted} refuted, {disputed} disputed, {missing} missing, {dropped} dropped "
-            "({runs} runs, min-agree {min_agree})").format(
-                guards=summary["guards"], dng=summary["does-not-guard"], untestable=summary["untestable"],
-                cannot=summary["cannot-judge"], refuted=summary["refuted"], disputed=summary["disputed"],
-                missing=summary["missing"], dropped=summary["dropped"], runs=summary["runs"],
-                min_agree=summary["min_agree"])
+    return ("claim-mutation-judge: {guards} guards, {dng} does-not-guard, {unverified} unverified, {missing} missing, "
+            "{dropped} dropped ({executed} of {candidates} defects run, {runs} judging runs)").format(
+                guards=summary["guards"], dng=summary["does-not-guard"], unverified=summary["unverified"],
+                missing=summary["missing"], dropped=summary["dropped"], executed=summary["executed"],
+                candidates=summary["candidates"], runs=summary["runs"])
 
 
 def _cell(value):
@@ -591,109 +656,100 @@ def _table(header, rows):
     return lines + [""]
 
 
-def _confirmation_lines(item):
-    record = item.get("confirmation")
+def _expected(candidate):
+    kinds = sorted({EXPECT_LABELS[entry["expect"]] for entry in candidate["predicted"]})
+    return "/".join(kinds)
+
+
+def _run_text(record):
     if not record:
-        return []
-    detail = " — ".join(part for part in (
-        _code(record["command"]) if record.get("command") else "", normalize(record.get("note", ""))) if part)
-    return ["- 확인 기록: " + detail] if detail else []
+        return "실행하지 않음"
+    runs, passed = record.get("runs"), record.get("passed")
+    count = f" ({runs}번 중 {passed}번 통과)" if runs is not None and passed is not None else ""
+    return RESULT_LABELS[record["result"]] + count
 
 
-def _confirmation_summary(summary):
-    counts = summary.get("confirmations") or {}
-    if not counts:
-        return "하지 않음"
-    return ", ".join(f"{CONFIRM_LABELS.get(status, status)} {number}" for status, number in sorted(counts.items()))
-
-
-def _with_variants(item, field):
-    """The text of a field; when runs that agreed on the verdict wrote different text, all of it, by run."""
-    base = normalize(item.get(field, ""))
-    other = item.get("variants", {}).get(field)
-    if not other:
-        return base
-    return " ".join(f"[{entry['run']}회차] {entry['text']}" for entry in other)
+def _surprise(candidate):
+    """A note when the readers' expectation and the run disagree."""
+    record = candidate.get("confirmation")
+    if not record or record["result"] not in ("passed", "failed"):
+        return ""
+    expected = {entry["expect"] for entry in candidate["predicted"]}
+    actual = "pass" if record["result"] == "passed" else "fail"
+    if expected == {actual}:
+        return ""
+    return f"읽기 예측: {_expected(candidate)}"
 
 
 def render_markdown(report):
     summary = report["summary"]
     by_verdict = {verdict: [item for item in report["tests"] if item["verdict"] == verdict] for verdict in VERDICTS}
+    results = summary["results"]
     lines = [
         "# claim-mutation-judge 보고서",
         "",
         f"- 범위: 파일 {len(report['scope']['files'])}개, 테스트 메서드 {summary['tests_in_scope']}개 중 "
-        f"{summary['judged']}개 판정, 프로필 `{report['profile'] or '없음'}`",
-        f"- 판정 {summary['runs']}회, {summary['min_agree']}회 이상 일치한 판정만 씀 · 확인(결함을 넣어 실행): "
-        + _confirmation_summary(summary),
-        "- 지킴 {guards}{guard_notes} · 지키지 않음 {dng} · 테스트로 고칠 수 없음 {untestable} · 판단 못 함 {cannot} · 반증됨 {refuted} "
-        "· 실행마다 다름 {disputed} · 판정 빠짐 {missing} · 버린 항목 {dropped}".format(
-            guards=summary["guards"],
-            guard_notes=f" (비고 있음 {summary['guards_with_note']})" if summary["guards_with_note"] else "",
-            dng=summary["does-not-guard"], untestable=summary["untestable"],
-            cannot=summary["cannot-judge"], refuted=summary["refuted"], disputed=summary["disputed"],
-            missing=summary["missing"], dropped=summary["dropped"]),
+        f"{summary['judged']}개 대상, 프로필 `{report['profile'] or '없음'}`",
+        f"- 결함 후보 {summary['candidates']}개 중 {summary['executed']}개를 실행함 (읽기 세션 {summary['runs']}회)"
+        + (": " + ", ".join(f"{RESULT_LABELS[name]} {results[name]}" for name in RESULTS if name in results) if results else ""),
+        f"- 지킴 {summary['guards']} · 지키지 않음 {summary['does-not-guard']} · 확인 못 함 {summary['unverified']} "
+        f"· 판정 빠짐 {summary['missing']} · 버린 항목 {summary['dropped']}",
         "",
-        "이 보고서는 권고다. 모델이 코드를 읽고 낸 판정이며, 인용한 줄이 실제로 있는지만 확인했다. "
-        "\"지킴\"은 모델이 그렇게 판단했다는 뜻이고, 테스트가 충분하다는 보증이 아니다."
-        + (" \"확인\"은 에이전트가 결함을 넣어 돌려 봤다고 적은 것이다." if report["mode"] == "confirm" else ""),
+        "이 보고서는 권고다. \"지킴\"과 \"지키지 않음\"은 결함을 넣어 테스트를 돌린 기록에서만 나온다. 기록은 에이전트가 적은 것이고, "
+        "스크립트는 인용한 줄이 있는지와 기록끼리 맞는지만 확인했다. \"지킴\"은 시도한 결함에 한해서이며 테스트가 충분하다는 보증이 아니다.",
         "",
     ]
 
     if by_verdict["does-not-guard"]:
         lines += ["## 지키지 않음", ""]
         for item in by_verdict["does-not-guard"]:
-            status = item.get("confirmation", {}).get("status")
-            evidence, product = item["evidence"], item["product"]
-            lines += [
-                f"### {item['test']}",
-                "",
-                f"- 위치: {_where(item)}",
-                f"- 종류: `{item['kind']}` · 확신: `{item['confidence']}` · 일치: {item['agree']} "
-                f"· 확인: {CONFIRM_LABELS.get(status, '하지 않음')}",
-                f"- 테스트가 말하는 것: {normalize(item['claim'])}",
-                f"- 단언: `{evidence.get('file', item['file'])}:{evidence['line']}` {_code(evidence['text'])}",
-                f"- 통과하게 되는 결함: `{product['file']}:{product['line']}` {_code(product['text'])} "
-                f"— {normalize(item['surviving_defect'])}",
-                f"- 이유: {normalize(item['why'])}",
-                f"- 고치는 방법: {normalize(item['fix'])}",
-            ] + _confirmation_lines(item) + [""]
+            lines += [f"### {item['test']}", "", f"- 위치: {_where(item)}", f"- 테스트가 말하는 것: {normalize(item['claim'])}"]
+            for candidate in item["defects"]:
+                record = candidate.get("confirmation")
+                if not record or record["result"] != "passed":
+                    continue
+                assertion, product = candidate["assertion"], candidate["product"]
+                lines += [
+                    f"- 통과한 결함: `{product['file']}:{product['line']}` {_code(product['text'])} — {normalize(candidate['defect'])}",
+                    f"  - 실행: {_run_text(record)}" + (f" · {normalize(record['note'])}" if record.get("note") else ""),
+                    f"  - 단언: `{assertion.get('file', item['file'])}:{assertion['line']}` {_code(assertion['text'])}",
+                ]
+                if candidate["expect"] == "pass" or any(entry["expect"] == "pass" for entry in candidate["predicted"]):
+                    lines += [f"  - 종류: `{candidate.get('kind', 'other')}`"]
+                lines += [f"  - 이유: {normalize(candidate['why'])}"]
+                if candidate.get("fix"):
+                    lines += [f"  - 고치는 방법: {normalize(candidate['fix'])}"]
+                if _surprise(candidate):
+                    lines += [f"  - {_surprise(candidate)}"]
+            for candidate in item["defects"]:
+                record = candidate.get("confirmation")
+                if record and record["result"] != "passed":
+                    product = candidate["product"]
+                    lines += [f"- 함께 시도한 결함: `{product['file']}:{product['line']}` {_code(product['text'])} "
+                              f"— {normalize(candidate['defect'])} ({_run_text(record)})"]
+            lines += [""]
 
-    if by_verdict["untestable"]:
-        lines += ["## 테스트로 고칠 수 없는 것", ""]
-        for item in by_verdict["untestable"]:
-            product = item["product"]
-            lines += [
-                f"### {item['test']}",
-                "",
-                f"- 위치: {_where(item)} · 일치: {item['agree']}",
-                f"- 테스트가 말하는 것: {normalize(item['claim'])}",
-                f"- 제품 코드: `{product['file']}:{product['line']}` {_code(product['text'])}",
-                f"- 이유: {normalize(item['why'])}",
-                "",
-            ]
+    if by_verdict["guards"]:
+        lines += ["## 지킴", ""]
+        rows = []
+        for item in by_verdict["guards"]:
+            tried = [c for c in item["defects"] if c.get("confirmation", {}).get("result") == "failed"]
+            rows.append([
+                item["test"], _where(item),
+                " / ".join(normalize(c["defect"]) for c in tried),
+                " / ".join(_code(c["confirmation"]["failed_at"]["text"]) if c["confirmation"].get("failed_at") else "-" for c in tried),
+                " / ".join(_run_text(c["confirmation"]) for c in tried),
+                " ".join(filter(None, [_surprise(c) for c in tried] + [n for c in tried for n in c["notes"]])),
+            ])
+        lines += _table(["테스트", "위치", "시도한 결함", "실패한 단언", "실행", "비고"], rows)
 
-    if by_verdict["cannot-judge"]:
-        lines += ["## 판단 못 함", ""]
-        lines += _table(["테스트", "위치", "이유"],
-                        [[item["test"], _where(item), item["why"]] for item in by_verdict["cannot-judge"]])
-
-    if report["disputed"]:
-        lines += ["## 실행마다 판정이 다른 것", ""]
-        lines += _table(["테스트", "위치", "실행별 판정"], [
-            [item["test"], _where(item), ", ".join(f"{vote['run']}: {vote['verdict']}" for vote in item["votes"])]
-            for item in report["disputed"]])
+    if by_verdict["unverified"]:
+        lines += ["## 확인 못 함", ""]
+        lines += _table(["테스트", "위치", "이유"], [[item["test"], _where(item), item["reason"]] for item in by_verdict["unverified"]])
 
     if report["missing"]:
         lines += ["## 판정이 빠진 테스트", ""]
         lines += _table(["테스트 메서드", "위치"], [[item["test"], _where(item)] for item in report["missing"]])
-
-    if report["refuted"]:
-        lines += ["## 반증된 지적", ""]
-        lines += _table(["테스트", "위치", "넣은 결함", "기록"], [
-            [item["test"], _where(item) + (" (지킴으로 판정)" if item["verdict"] == "guards" else ""),
-             item.get("surviving_defect") or item.get("caught_defect", ""), item["confirmation"].get("note", "")]
-            for item in report["refuted"]])
 
     if report["dropped"]:
         lines += ["## 버린 항목", ""]
@@ -705,14 +761,6 @@ def render_markdown(report):
         lines += ["## 읽지 않은 파일", ""]
         lines += _table(["파일", "이유"], [[f"`{item['file']}`", item["reason"]] for item in unread])
 
-    if by_verdict["guards"]:
-        lines += ["## 지킴", ""]
-        lines += _table(["테스트", "위치", "잡는 결함", "실행 확인", "비고"], [
-            [item["test"], _where(item), normalize(item["caught_defect"]),
-             GUARD_CONFIRM_LABELS.get(item.get("confirmation", {}).get("status"), "하지 않음"),
-             _with_variants(item, "note")]
-            for item in by_verdict["guards"]])
-
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
@@ -721,24 +769,37 @@ def _write(path, text):
         handle.write(text)
 
 
+def _read_json(path):
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return extract_json_any(handle.read())
+
+
+def extract_json_any(text):
+    """A JSON document (object or list) from bare text or a ```json block."""
+    candidates = [match.group(1) for match in FENCE_RE.finditer(text)] or [text]
+    for candidate in candidates:
+        try:
+            return json.loads(candidate)
+        except ValueError:
+            continue
+    raise ValueError("JSON을 읽지 못했다")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        prog="judge_report", description="Check and merge claim-mutation-judge run results and write the report.")
-    parser.add_argument("runs", nargs="+", help="run result files (JSON, or text with one ```json block)")
+        prog="judge_report", description="Check and merge claim-mutation-judge results and write the report.")
+    parser.add_argument("runs", nargs="+", help="judging run results (JSON, or text with one ```json block)")
     parser.add_argument("--root", default=".", help="repository the runs judged (default: current folder)")
-    parser.add_argument("--min-agree", type=int, help="runs that must give the same verdict (default: all)")
+    parser.add_argument("--confirmations", help="JSON file with the records of the defects that were run "
+                        "({\"confirmations\": [...]}, see SKILL.md)")
     parser.add_argument("--out-json", help="write the merged JSON here")
     parser.add_argument("--out-md", help="write the Markdown report here")
     parser.add_argument("--format", choices=["json", "markdown"], help="print this to stdout")
     parser.add_argument("--product-root", action="append", default=[],
                         help="folder (relative to --root) that holds product code; repeatable")
-    parser.add_argument("--allow-empty", action="store_true", help="exit 0 even when no test was judged")
+    parser.add_argument("--allow-empty", action="store_true", help="exit 0 even when no run has a test entry")
     args = parser.parse_args(argv)
 
-    min_agree = len(args.runs) if args.min_agree is None else args.min_agree
-    if not 1 <= min_agree <= len(args.runs):
-        print(f"judge_report: --min-agree는 1 이상 {len(args.runs)} 이하여야 한다 (받은 값 {min_agree})", file=sys.stderr)
-        return 2
     if not os.path.isdir(args.root):
         print(f"judge_report: --root가 폴더가 아니다: {args.root}", file=sys.stderr)
         return 2
@@ -755,8 +816,22 @@ def main(argv=None):
         except (OSError, ValueError) as error:
             print(f"judge_report: {path}: {error}", file=sys.stderr)
             return 2
+    records = []
+    if args.confirmations:
+        try:
+            data = _read_json(args.confirmations)
+        except (OSError, ValueError) as error:
+            print(f"judge_report: {args.confirmations}: {error}", file=sys.stderr)
+            return 2
+        records = data.get("confirmations") if isinstance(data, dict) else data
+        if not isinstance(records, list):
+            print(f"judge_report: {args.confirmations}: confirmations 목록이 없다", file=sys.stderr)
+            return 2
+        if isinstance(data, dict) and isinstance(data.get("confirm_env"), dict):
+            for run in runs:
+                run.setdefault("confirm_env", data["confirm_env"])
 
-    report = build_report(runs, args.root, min_agree, args.product_root)
+    report = build_report(runs, args.root, args.product_root, records)
     as_json = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     as_markdown = render_markdown(report)
     try:
@@ -774,10 +849,8 @@ def main(argv=None):
     else:
         print(summary_line(report))
 
-    summary = report["summary"]
-    judged = summary["guards"] + summary["does-not-guard"] + summary["untestable"] + summary["refuted"]
-    if judged == 0 and not args.allow_empty:
-        print("judge_report: 판정된 테스트가 0개다. 판정하지 않은 것은 통과가 아니다 (--allow-empty로 허용)",
+    if report["summary"]["judged"] == 0 and not args.allow_empty:
+        print("judge_report: 어느 실행에도 유효한 테스트 항목이 없다. 판정하지 않은 것은 통과가 아니다 (--allow-empty로 허용)",
               file=sys.stderr)
         return 2
     return 0
