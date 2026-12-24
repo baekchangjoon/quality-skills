@@ -1,0 +1,98 @@
+# claim-mutation-judge on pull requests: one agent session checks the test files the PR changes
+# (two independent read-only judging sessions, then it runs each surviving defect in a throwaway
+# copy), and the report is posted as a comment and in the job summary. Advisory: this job never
+# fails because of a finding. Copy to .github/workflows/claim-mutation-judge.yml in a repo that
+# has skills/claim-mutation-judge under .claude/skills/ (see the README, Install).
+#
+# Before you use it:
+#   1. Set the repository variable JUDGE_AGENT_CMD to a command that reads the request from
+#      stdin. That agent must be able to read and write files, start sub-agent sessions and run
+#      shell commands (the confirming step builds and starts the service, possibly with Docker).
+#      Example for Claude Code (not run by this repository's tests, check the flags for your version):
+#          claude -p --allowedTools "Read Grep Glob Write Task Bash"
+#      Give the agent's API key as a secret in the "Check" step below.
+#   2. The confirming step runs the PR's code. Pull requests from forks get no secrets and are
+#      skipped by the `if` below; keep it that way.
+#   3. The runner needs what your service needs to start (JDK, Docker, ...). Add the setup steps.
+#
+# What the agent gets: the checked-out PR head, the changed test files, a results folder outside
+# the repository. It does not get the PR title, body or comments (they can carry instructions).
+name: claim-mutation-judge
+
+on:
+  pull_request:
+    paths:
+      - '**/*.java'
+
+permissions:
+  contents: read
+  pull-requests: write   # only for the comment; remove it and the "Comment" step to use the summary only
+
+concurrency:
+  group: claim-mutation-judge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  judge:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SKILL_DIR: .claude/skills/claim-mutation-judge
+      REPEAT: '3'               # how many times each surviving defect is run
+      BASE_REF: ${{ github.base_ref }}
+      JUDGE_AGENT_CMD: ${{ vars.JUDGE_AGENT_CMD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # the base branch must exist for git diff
+
+      # - uses: actions/setup-java@v4        # whatever your service needs to build and start
+      #   with: { distribution: temurin, java-version: '21' }
+
+      - name: Request
+        id: scope
+        run: |
+          mkdir -p "$RUNNER_TEMP/judge"
+          python3 "$SKILL_DIR/scripts/changed_tests.py" --root . --base "origin/$BASE_REF" \
+            --results-dir "$RUNNER_TEMP/judge" --repeat "$REPEAT" --format prompt \
+            --prompt-out "$RUNNER_TEMP/judge/request.txt"
+          if [ -f "$RUNNER_TEMP/judge/request.txt" ]; then echo "found=true" >> "$GITHUB_OUTPUT"; else echo "found=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Check
+        if: steps.scope.outputs.found == 'true'
+        # env:
+        #   ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # for the example command above
+        run: |
+          if [ -z "$JUDGE_AGENT_CMD" ]; then
+            echo "::warning::Set the repository variable JUDGE_AGENT_CMD (see the top of this workflow). Nothing was checked."
+            exit 0
+          fi
+          bash -c "$JUDGE_AGENT_CMD" < "$RUNNER_TEMP/judge/request.txt" > "$RUNNER_TEMP/judge/agent.log" 2>&1 \
+            || echo "::warning::the agent exited with an error; see agent.log in the artifact"
+
+      - name: Report
+        if: steps.scope.outputs.found == 'true'
+        run: |
+          if [ -s "$RUNNER_TEMP/judge/judge.md" ]; then
+            cat "$RUNNER_TEMP/judge/judge.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "claim-mutation-judge: the agent wrote no report (judge.md); see agent.log in the artifact." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Comment
+        if: steps.scope.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          [ -s "$RUNNER_TEMP/judge/judge.md" ] || exit 0
+          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/judge/judge.md" --edit-last --create-if-none \
+            || echo "::warning::could not post the comment; the report is in the job summary"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: claim-mutation-judge
+          path: ${{ runner.temp }}/judge/
+          if-no-files-found: ignore

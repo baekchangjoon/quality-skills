@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Check and merge judge-tests run results, then write the report.
+"""Check and merge claim-mutation-judge run results, then write the report.
 
-A judge-tests run is a model's verdict for each test method: does the test fail
+A claim-mutation-judge run is a model's verdict for each test method: does the test fail
 when the product code it claims to guard is broken? This script does not judge.
 It only does the parts that must be the same on every run:
 
@@ -49,7 +49,8 @@ FENCE_RE = re.compile(r"```json\s*\n(.*?)\n```", re.DOTALL)
 JAVA_TEST_ANNOTATION_RE = re.compile(
     r"@(?:[A-Za-z_]\w*\s*\.\s*)*(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b")
 JAVA_ANNOTATION_NAME_RE = re.compile(r"@\s*[A-Za-z_][\w.]*")
-JAVA_METHOD_NAME_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*\(")
+# A Java identifier may start with any Unicode letter, so test names like 잡이_성공한다 are methods too.
+JAVA_METHOD_NAME_RE = re.compile(r"((?:[^\W\d]|\$)[\w$]*)\s*\(")
 JAVA_MODIFIER_RE = re.compile(
     r"(?:public|protected|private|static|final|abstract|synchronized|strictfp|default|native)\b")
 
@@ -410,6 +411,21 @@ def _sort_key(item):
     return (item["file"], item.get("line", 0), item["test"])
 
 
+VARIANT_FIELDS = ("note",)  # the other text fields differ only in wording between sessions
+
+
+def _variants(agreeing_cast):
+    """Fields whose text differs between the runs that gave the winning verdict:
+    {field: [{"run": n, "text": ...}]}. Empty when the runs wrote the same thing."""
+    variants = {}
+    for field in VARIANT_FIELDS:
+        texts = [(number, normalize(item[field])) for number, item in agreeing_cast
+                 if isinstance(item.get(field), str) and normalize(item[field])]
+        if len({text for _, text in texts}) > 1 or (texts and len(texts) < len(agreeing_cast)):
+            variants[field] = [{"run": number, "text": text} for number, text in texts]
+    return variants
+
+
 def merge_runs(verified, min_agree):
     """Merge the verified entries of several runs into (tests, disputed)."""
     total = len(verified)
@@ -421,14 +437,25 @@ def merge_runs(verified, min_agree):
     for cast in votes.values():
         counts = {verdict: len([1 for _, item in cast if item["verdict"] == verdict]) for verdict in VERDICTS}
         winners = [verdict for verdict in VERDICTS if counts[verdict] >= min_agree]
+        # A confirmation that ran the test with the defect in place outranks the votes.
+        decisive = [(number, item) for number, item in cast if item["verdict"] == "does-not-guard"
+                    and item.get("confirmation", {}).get("status") in ("confirmed", "refuted")]
+        if decisive:
+            winners = ["does-not-guard"]
         if len(winners) != 1:
             first = cast[0][1]
             disputed.append({"file": first["file"], "test": first["test"], "line": first["line"],
                              "votes": [{"run": number, "verdict": item["verdict"]} for number, item in cast]})
             continue
-        agreeing = [item for _, item in cast if item["verdict"] == winners[0]]
+        agreeing_cast = [(number, item) for number, item in cast if item["verdict"] == winners[0]]
+        if decisive:
+            agreeing_cast = decisive + [pair for pair in agreeing_cast if pair not in decisive]
+        agreeing = [item for _, item in agreeing_cast]
         chosen = dict(agreeing[0])
         chosen["agree"] = f"{len(agreeing)}/{total}"
+        variants = _variants(agreeing_cast)
+        if variants:
+            chosen["variants"] = variants
         confirmations = [item["confirmation"] for item in agreeing if "confirmation" in item]
         if confirmations:
             chosen["confirmation"] = min(confirmations, key=lambda record: CONFIRM_ORDER.index(record["status"]))
@@ -488,13 +515,26 @@ def build_report(runs, root, min_agree, product_roots):
     missing, unchecked = find_missing(scope_files, root, judged, {item["file"] for item in unread})
 
     confirm = any(run.get("mode") == "confirm" for run in runs) or any("confirmation" in item for item in merged)
-    summary = {"runs": len(runs), "min_agree": min_agree}
+    tests_in_scope = 0
+    for relative in scope_files:
+        lines = read_lines(root, relative)
+        methods = find_test_methods("\n".join(lines), os.path.splitext(relative)[1]) if lines is not None else None
+        tests_in_scope += len(methods or [])
+    confirmations = {}
+    for item in tests + refuted:
+        status = item.get("confirmation", {}).get("status")
+        if status:
+            confirmations[status] = confirmations.get(status, 0) + 1
+    summary = {"runs": len(runs), "min_agree": min_agree, "tests_in_scope": tests_in_scope,
+               "judged": len(tests) + len(refuted) + len(disputed), "confirmations": confirmations}
     for verdict in VERDICTS:
         summary[verdict] = len([item for item in tests if item["verdict"] == verdict])
+    summary["guards_with_note"] = len([item for item in tests if item["verdict"] == "guards"
+                                       and (normalize(item.get("note", "")) or item.get("variants", {}).get("note"))])
     summary.update({"refuted": len(refuted), "disputed": len(disputed), "missing": len(missing),
                     "dropped": len(dropped)})
     return {
-        "skill": "judge-tests",
+        "skill": "claim-mutation-judge",
         "mode": "confirm" if confirm else str(runs[0].get("mode") or "judge"),
         "profile": str(runs[0].get("profile") or ""),
         "scope": {"files": scope_files},
@@ -516,7 +556,7 @@ CONFIRM_LABELS = {"confirmed": "확인됨", "refuted": "반증됨", "inconclusiv
 
 def summary_line(report):
     summary = report["summary"]
-    return ("judge-tests: {guards} guards, {dng} does-not-guard, {untestable} untestable, {cannot} cannot-judge, "
+    return ("claim-mutation-judge: {guards} guards, {dng} does-not-guard, {untestable} untestable, {cannot} cannot-judge, "
             "{refuted} refuted, {disputed} disputed, {missing} missing, {dropped} dropped "
             "({runs} runs, min-agree {min_agree})").format(
                 guards=summary["guards"], dng=summary["does-not-guard"], untestable=summary["untestable"],
@@ -552,22 +592,43 @@ def _confirmation_lines(item):
     return ["- 확인 기록: " + detail] if detail else []
 
 
+def _confirmation_summary(summary):
+    counts = summary.get("confirmations") or {}
+    if not counts:
+        return "하지 않음"
+    return ", ".join(f"{CONFIRM_LABELS.get(status, status)} {number}" for status, number in sorted(counts.items()))
+
+
+def _with_variants(item, field):
+    """The text of a field; when runs that agreed on the verdict wrote different text, all of it, by run."""
+    base = normalize(item.get(field, ""))
+    other = item.get("variants", {}).get(field)
+    if not other:
+        return base
+    return " ".join(f"[{entry['run']}회차] {entry['text']}" for entry in other)
+
+
 def render_markdown(report):
     summary = report["summary"]
     by_verdict = {verdict: [item for item in report["tests"] if item["verdict"] == verdict] for verdict in VERDICTS}
     lines = [
-        "# judge-tests 보고서",
+        "# claim-mutation-judge 보고서",
         "",
-        f"- 범위: 파일 {len(report['scope']['files'])}개, 프로필 `{report['profile'] or '없음'}`, 모드 `{report['mode']}`",
-        f"- 실행 {summary['runs']}회, {summary['min_agree']}회 이상 일치한 판정만 씀",
-        "- 지킴 {guards} · 지키지 않음 {dng} · 테스트로 고칠 수 없음 {untestable} · 판단 못 함 {cannot} · 반증됨 {refuted} "
+        f"- 범위: 파일 {len(report['scope']['files'])}개, 테스트 메서드 {summary['tests_in_scope']}개 중 "
+        f"{summary['judged']}개 판정, 프로필 `{report['profile'] or '없음'}`",
+        f"- 판정 {summary['runs']}회, {summary['min_agree']}회 이상 일치한 판정만 씀 · 확인(결함을 넣어 실행): "
+        + _confirmation_summary(summary),
+        "- 지킴 {guards}{guard_notes} · 지키지 않음 {dng} · 테스트로 고칠 수 없음 {untestable} · 판단 못 함 {cannot} · 반증됨 {refuted} "
         "· 실행마다 다름 {disputed} · 판정 빠짐 {missing} · 버린 항목 {dropped}".format(
-            guards=summary["guards"], dng=summary["does-not-guard"], untestable=summary["untestable"],
+            guards=summary["guards"],
+            guard_notes=f" (비고 있음 {summary['guards_with_note']})" if summary["guards_with_note"] else "",
+            dng=summary["does-not-guard"], untestable=summary["untestable"],
             cannot=summary["cannot-judge"], refuted=summary["refuted"], disputed=summary["disputed"],
             missing=summary["missing"], dropped=summary["dropped"]),
         "",
         "이 보고서는 권고다. 모델이 코드를 읽고 낸 판정이며, 인용한 줄이 실제로 있는지만 확인했다. "
-        "\"확인됨\"은 에이전트가 결함을 넣어 돌려 봤다고 적은 것이다.",
+        "\"지킴\"은 모델이 그렇게 판단했다는 뜻이고, 테스트가 충분하다는 보증이 아니다."
+        + (" \"확인됨\"은 에이전트가 결함을 넣어 돌려 봤다고 적은 것이다." if report["mode"] == "confirm" else ""),
         "",
     ]
 
@@ -638,7 +699,7 @@ def render_markdown(report):
     if by_verdict["guards"]:
         lines += ["## 지킴", ""]
         lines += _table(["테스트", "위치", "잡는 결함", "비고"], [
-            [item["test"], _where(item), item["caught_defect"], item.get("note", "")]
+            [item["test"], _where(item), normalize(item["caught_defect"]), _with_variants(item, "note")]
             for item in by_verdict["guards"]])
 
     return "\n".join(lines).rstrip("\n") + "\n"
@@ -651,7 +712,7 @@ def _write(path, text):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        prog="judge_report", description="Check and merge judge-tests run results and write the report.")
+        prog="judge_report", description="Check and merge claim-mutation-judge run results and write the report.")
     parser.add_argument("runs", nargs="+", help="run result files (JSON, or text with one ```json block)")
     parser.add_argument("--root", default=".", help="repository the runs judged (default: current folder)")
     parser.add_argument("--min-agree", type=int, help="runs that must give the same verdict (default: all)")

@@ -1,5 +1,7 @@
 # judge-tests를 3회차 커밋에 돌린 결과 (2026-12-23)
 
+> 이름 변경: 이 스킬은 이후 `claim-mutation-judge`로 이름이 바뀌었다(`skills/claim-mutation-judge/`). 이 문서는 작성 당시 이름 `judge-tests`를 그대로 쓴다.
+
 `judge-tests` 스킬을 2026-12-23 backend-samples 확인의 3회차 커밋 둘에 돌렸다. 스킬 없이 같은 과제를 맡긴 결과와 비교했고, 확인 모드를 한 번 돌렸다. 요구사항명세(`docs/superpowers/requirements/2026-12-23-judge-tests-requirements.md`)의 REQ-019~025를 확인하는 문서다.
 
 ## 요약

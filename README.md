@@ -12,7 +12,7 @@ Agent Skills ([agentskills.io](https://agentskills.io) format) for software qual
 | [openapi-contract-filter](skills/openapi-contract-filter/SKILL.md) | Wires the OpenAPI validator into REST Assured tests as one global filter, so every request and response is checked against the spec. Runtime: needs the spec and a running server |
 | [business-rule-coverage](skills/business-rule-coverage/SKILL.md) | Business-rule coverage for Java/Spring services: extracts rules (guarded throws, error responses, Bean Validation constraints), maps each to the error response the client sees, and counts rules that some test fired (pjacoco per-test coverage) and asserted in a way that tells the rule apart. Static mode without coverage |
 | [response-assertion-coverage](skills/response-assertion-coverage/SKILL.md) | Counts response fields the tests check by value (not just presence) and entity fields write endpoints change that a test reads back afterwards. Static: reads code, never calls the server |
-| [judge-tests](skills/judge-tests/SKILL.md) | Has the agent read each test and the product code it calls, and say which defect the test would fail on. Finds tests that pass but guard nothing, which shape-based rules cannot see. Advisory; a script checks the quoted lines and writes a JSON and Markdown report |
+| [claim-mutation-judge](skills/claim-mutation-judge/SKILL.md) | Has the agent read each test and the product code it calls, and say which defect the test would fail on. Finds tests that pass but guard nothing, which shape-based rules cannot see. Advisory; a script checks the quoted lines and writes a JSON and Markdown report |
 | [k6-load-test](skills/k6-load-test/SKILL.md) | Generates a k6 load test script (`.js`) and a ZIP package for Distributed Load Testing on AWS from a config: load stages, p95 and error-rate thresholds, authentication, an ordered list of API calls, CSV loading, teardown |
 | [locust-load-test](skills/locust-load-test/SKILL.md) | Generates a `locustfile.py` and ZIP package: the API calls as a `SequentialTaskSet`, authentication, wait time, CSV loading, teardown. User count, spawn rate and run time are set outside the file |
 | [jmeter-load-test](skills/jmeter-load-test/SKILL.md) | Generates an Apache JMeter `.jmx` test plan and ZIP package: setUp (login), main and tearDown thread groups, threads, ramp-up and duration, status assertions, CSV data set. No response-time threshold |
@@ -25,14 +25,16 @@ The two unslop skills have three modes:
 
 ## Install
 
-Copy a skill folder into your agent's skills folder, for example for Claude Code:
+Copy a skill folder from a checkout of this repository into your agent's skills folder, for example for Claude Code. The `skills/...` paths below are relative to the root of this repository, so run the copy from there, or give the full path to it when you copy into another repository:
 
 ```bash
-# per project
-mkdir -p .claude/skills && cp -r skills/junit-unslop skills/restassured-unslop .claude/skills/
+# per project (run in the root of this repository; target is the repo that holds your tests)
+mkdir -p /path/to/your-repo/.claude/skills && cp -r skills/junit-unslop skills/restassured-unslop /path/to/your-repo/.claude/skills/
 # or for your user
 mkdir -p ~/.claude/skills && cp -r skills/junit-unslop ~/.claude/skills/
 ```
+
+The same works for `skills/claim-mutation-judge` and every other skill folder.
 
 ## CI gate on pull requests
 
@@ -131,26 +133,46 @@ Accuracy against hand-made lists (13 public sample repositories: backend-samples
 | changed fields read back by a test (8 in the list) | precision 0.833, recall 0.625 | precision 1.000, recall 0.625 |
 
 The "after" column is measured on the same lists the fixes were made against, so it is an upper bound; the lists were built with the same rule definitions the tools use. Static mode overstates "fired": on spring-petclinic it reported 13 status-only rules where per-test coverage showed 3. Use coverage mode for a gate.
-## Test judgement (judge-tests)
+## Test judgement (claim-mutation-judge)
 
-The gates above look at the shape of test code. Some hollow tests only show when you read the product code: a write that is never read back, a string that is also in the response of the opposite case, an error test whose input another rule rejects with the same status. `judge-tests` has the agent answer one question per test method: which defect in the code this test claims to guard would make it fail?
+The gates above look at the shape of test code. Some hollow tests only show when you read the product code: a write that is never read back, a string that is also in the response of the opposite case, an error test whose input another rule rejects with the same status. `claim-mutation-judge` has the agent answer one question per test method: which defect in the code this test claims to guard would make it fail?
 
-- **Judge mode** (default): read-only. No build, no server, no network. Each test gets one verdict: `guards`, `does-not-guard` (with the product file and line of a defect that would survive), `untestable` (no test could tell from outside; report it, do not fix the test) or `cannot-judge`.
-- **Confirm mode**: where the service can run locally, inject the surviving defect into a throwaway copy, run that one test, and record `confirmed` or `refuted`. The caller's working tree is never changed.
-- First profile: Java REST Assured black-box API tests. Other test kinds get a profile file later; files with no profile are listed, not judged.
+One run has two steps. There are no modes; confirming is the default.
 
-To use it, copy `skills/judge-tests` into your agent's skills folder (see Install) and ask the agent, in the repo that holds the tests and the product code, to judge the tests in a folder, for example "judge the tests under `src/test/java/api` with judge-tests and save the verdicts to `run1.json`". `SKILL.md` gives the procedure and the JSON format. Repeat in a fresh session for `run2.json` and `run3.json`.
+1. **Read and judge.** Two independent sub-agent sessions each read the tests and the product code and give every test method one verdict: `guards`, `does-not-guard` (with the product file and line of a defect that would survive), `untestable` (no test could tell from outside; report it, do not fix the test) or `cannot-judge`. These sessions are read-only: no writes to the repository, no test runs, no server, no network.
+2. **Confirm by running.** The session that called the skill takes every `does-not-guard` that at least one judging session gave, injects the defect into a throwaway copy, runs that one test (3 times by default, `N` on request) and records `confirmed` (the test still passes with the defect in place) or `refuted` (the test fails). The working tree is never changed. This step builds and starts the service (ports, maybe Docker, dependency downloads); when the service cannot run locally it is skipped and reported as `not-run`.
 
-The agent writes its verdicts as JSON. The script checks them and writes the report (the path below is from this repo; after install it is under your skills folder):
+Profiles so far: Java REST Assured black-box API tests, and batch job black-box tests (draft; process launch or scheduler, results read from DB, files and job history). Other test kinds get a profile file later; files with no profile are listed, not judged.
+
+To use it, copy `skills/claim-mutation-judge` into your agent's skills folder (see Install) and ask the agent, in the repo that holds the tests and the product code, for example "check the tests under `src/test/java/api` with claim-mutation-judge and put the results in `/tmp/cmj-out`". The agent starts the two judging sessions, merges their results, confirms, and writes `judge.md`. `SKILL.md` gives the procedure and the JSON format.
+
+The judging sessions write verdicts as JSON. The script checks them and writes the report (the path below is from this repo; after install it is under your skills folder):
 
 ```bash
-python3 skills/judge-tests/scripts/judge_report.py run1.json run2.json run3.json \
+python3 skills/claim-mutation-judge/scripts/judge_report.py run1.json run2.json \
   --root . --min-agree 2 --out-json judge.json --out-md judge.md
 ```
 
-It drops findings whose quoted test line or product line is not in the files (within 2 lines), never opens a path outside `--root`, keeps a verdict only when `--min-agree` runs gave it (the rest are listed as disputed), and lists test methods that got no verdict. Exit code 0 means the report was written; 2 means bad input or options, an unwritable output path, or no test judged. Findings never fail the run: the verdicts come from a model and are advisory. Python 3.8+, standard library only.
+It drops findings whose quoted test line or product line is not in the files (within 2 lines), never opens a path outside `--root`, keeps a verdict only when `--min-agree` runs gave it (the rest are listed as disputed, unless a confirmation ran the defect and decided it), shows every run's note when the runs wrote different ones, and lists test methods that got no verdict. The header says how many of the test methods in scope were judged and how many `guards` carry a note. Exit code 0 means the report was written; 2 means bad input or options, an unwritable output path, or no test judged. Findings never fail the run: the verdicts come from a model and are advisory. Python 3.8+, standard library only.
 
-Limits: the script checks that the quoted lines exist, not that the reasoning from them is right; only confirm mode tests that. Verdicts differ between runs, so run it more than once and merge. Cost grows with the number of tests, because each one needs the handler code read.
+**On a pull request.** Give the agent the PR head checked out and the test files the PR changes, not the PR address: the PR title, body and comments are text anyone can write, and the agent should not read them. `changed_tests.py` lists the changed test files (Git only, writes nothing in the repo) and writes the request for the agent. Run this in the repo that holds the tests, with the PR head checked out:
+
+```bash
+# once: copy the skill into that repo (the path is your checkout of this repository)
+mkdir -p .claude/skills && cp -r /path/to/quality-skills/skills/claim-mutation-judge .claude/skills/
+
+SKILL=.claude/skills/claim-mutation-judge
+out="$(mktemp -d)"                       # results go outside the repo
+git fetch origin main                    # the base branch must exist locally (CI: fetch-depth: 0)
+python3 "$SKILL/scripts/changed_tests.py" --root . --base origin/main \
+  --results-dir "$out" --repeat 3 --format prompt --prompt-out "$out/request.txt"
+ls "$out"        # no request.txt: no changed test file, nothing to judge
+# give request.txt to your agent (paste it into a fresh session that works in this repo); the report is $out/judge.md
+```
+
+The last line of `changed_tests.py` on stderr shows the base and head commits it compared; check they are what you expect. `--format json` also lists the changed files it ignored. If your agent cannot start sub-agent sessions, use `--format judge-prompt --result "$out/run1.json"` (and `run2.json`) to get one request per judging session, give each to its own fresh session, then run `judge_report.py` yourself; confirming is then yours to do (`references/confirm.md`). Post `judge.md` as a PR comment; it is advice and never fails the PR. A report that is all `guards` means the model judged so, not that the tests are enough: post it, or skip it, as your team prefers. The confirming step runs the PR's code, so use it on pull requests from your own repository only. A PR that changes only product code, so that an existing test stops guarding its line, has no changed test file and is not judged. `skills/claim-mutation-judge/assets/claim-mutation-judge.yml` is a GitHub Actions template that does these steps; you set the command that starts your agent (`JUDGE_AGENT_CMD`), and the template has not been run on GitHub from this repository.
+
+Limits: the script checks that the quoted lines exist, not that the reasoning from them is right; only the confirming step tests that, and only for tests a session called `does-not-guard`. A `guards` that is wrong is not confirmed. Verdicts differ between sessions, which is why two run and a split is settled by running the defect. A test that depends on timing, order or random values can pass once and fail the next time, so raise `--repeat` (default 3) for those. Cost grows with the number of tests, because each one needs the handler code read twice.
 
 ## Load test scripts (k6-load-test, locust-load-test, jmeter-load-test)
 
@@ -194,7 +216,7 @@ tests/semgrep-selftest.sh Python unit tests + Semgrep rule tests + Semgrep PR ga
 tests/openapi-selftest.sh contract filter against a stub server (good, bad, no spec), REST Assured 5 and 7
 tests/index-selftest.sh   both restassured-index tools on tests/index-sample, then the Semgrep gate with each index
 tests/judge-selftest.sh   judge_report.py run out of process on a fixture repo (cases in tests/judge_e2e_cases.py)
-tests/test_judge_report.py, tests/test_judge_skill_files.py  unit tests for judge_report.py and the judge-tests skill folder
+tests/test_judge_report.py, tests/test_changed_tests.py, tests/test_judge_skill_files.py  unit tests for judge_report.py, changed_tests.py and the claim-mutation-judge skill folder
 tests/make-fixture-repo.sh builds the throwaway git repo (base branch + PR branch) the gate tests use
 tests/fixtures/           base and PR versions of sample test files
 tests/openapi-sample/     sample spec, stub server and Maven test project for the contract filter
@@ -203,7 +225,7 @@ tests/springcov-selftest.sh both coverage tools on tests/springcov-sample, stati
 tests/springcov-sample/   sample Spring service sources and black-box tests (never built or run)
 tests/judge-fixtures/     small repo the judge_report.py tests cite (product code, tests, helpers)
 tests/loadtest-selftest.sh the three load-test generators run out of process with their example config (cases in tests/loadtest_cases.py; needs Jinja2)
-docs/                     design, requirements and plan for judge-tests, and the write-up of its model runs
+docs/                     design, requirements and plan for claim-mutation-judge, and the write-up of its model runs
 tests/expected/           expected findings per skill
 ```
 

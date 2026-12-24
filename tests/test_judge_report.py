@@ -1,4 +1,4 @@
-"""Unit tests for skills/judge-tests/scripts/judge_report.py.
+"""Unit tests for skills/claim-mutation-judge/scripts/judge_report.py.
 
 The out-of-process acceptance cases are in tests/judge_e2e_cases.py
 (run by tests/judge-selftest.sh). These cover the functions directly.
@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPTS_DIR = os.path.join(REPO_ROOT, "skills", "judge-tests", "scripts")
+SCRIPTS_DIR = os.path.join(REPO_ROOT, "skills", "claim-mutation-judge", "scripts")
 SCRIPT = os.path.join(SCRIPTS_DIR, "judge_report.py")
 ROOT = os.path.join(REPO_ROOT, "tests", "judge-fixtures", "repo")
 IT = "src/test/java/api/OwnerApiIT.java"
@@ -57,7 +57,7 @@ def good_entry(verdict):
 
 
 def raw_run(verdict, files=None):
-    return {"skill": "judge-tests", "mode": "judge", "profile": "restassured-blackbox",
+    return {"skill": "claim-mutation-judge", "mode": "judge", "profile": "restassured-blackbox",
             "scope": {"files": [IT] if files is None else files}, "tests": [good_entry(verdict)]}
 
 
@@ -109,6 +109,10 @@ class FindTestMethodsTest(unittest.TestCase):
         source = ('class A {\n  String a = """\n    \\""" @Test void fake() {}\n    """;\n'
                   '  @Test\n  void real() {}\n}\n')
         self.assertEqual(jr.find_test_methods(source, ".java"), [("real", 6)])
+
+    def test_method_name_may_start_with_a_non_ascii_letter(self):
+        source = "class A {\n  @Test\n  void 잡이_성공하고_적재된다() throws Exception {}\n}\n"
+        self.assertEqual(jr.find_test_methods(source, ".java"), [("잡이_성공하고_적재된다", 3)])
 
     def test_annotation_on_a_field_is_not_a_method(self):
         self.assertEqual(jr.find_test_methods("class A {\n  @Test int x = 1;\n  void later() {}\n}\n", ".java"), [])
@@ -282,6 +286,75 @@ class MergeTest(unittest.TestCase):
                                             {"file": "b/B.java", "reason": "프로필 없음"}])
 
 
+class ReportDetailsTest(unittest.TestCase):
+    def report(self, notes):
+        runs = []
+        for note in notes:
+            run = raw_run("guards")
+            if note:
+                run["tests"][0]["note"] = note
+            runs.append(run)
+        report = jr.build_report(runs, ROOT, len(runs), [])
+        return report, jr.render_markdown(report)
+
+    def test_header_counts_tests_in_scope_and_judged(self):
+        report, text = self.report(["", ""])
+        self.assertEqual(report["summary"]["judged"], 1)
+        self.assertGreaterEqual(report["summary"]["tests_in_scope"], 1)
+        self.assertIn("테스트 메서드 %d개 중 1개 판정" % report["summary"]["tests_in_scope"], text)
+
+    def test_notes_that_differ_between_runs_are_all_shown(self):
+        report, text = self.report(["첫 번째 비고", "두 번째 비고"])
+        self.assertIn("[1회차] 첫 번째 비고", text)
+        self.assertIn("[2회차] 두 번째 비고", text)
+        self.assertEqual(report["summary"]["guards_with_note"], 1)
+        self.assertIn("지킴 1 (비고 있음 1)", text)
+
+    def test_same_note_is_shown_once_without_run_labels(self):
+        _, text = self.report(["같은 비고", "같은 비고"])
+        self.assertEqual(text.count("같은 비고"), 1)
+        self.assertNotIn("[1회차]", text)
+
+    def test_a_note_only_one_run_wrote_is_labelled(self):
+        _, text = self.report(["하나만 쓴 비고", ""])
+        self.assertIn("[1회차] 하나만 쓴 비고", text)
+
+    def test_no_note_no_marker_in_the_header(self):
+        report, text = self.report(["", ""])
+        self.assertEqual(report["summary"]["guards_with_note"], 0)
+        self.assertNotIn("비고 있음", text)
+
+
+class ConfirmationOutranksVotesTest(unittest.TestCase):
+    def runs(self, first, second, status):
+        a, b = raw_run(first), raw_run(second)
+        for run, verdict in ((a, first), (b, second)):
+            if verdict == "does-not-guard" and status:
+                run["tests"][0]["confirmation"] = {"status": status, "note": "실행함"}
+        return jr.build_report([a, b], ROOT, 2, [])
+
+    def test_split_vote_resolved_by_a_confirmed_defect(self):
+        report = self.runs("does-not-guard", "guards", "confirmed")
+        self.assertEqual([item["verdict"] for item in report["tests"]], ["does-not-guard"])
+        self.assertEqual(report["disputed"], [])
+        self.assertEqual(report["tests"][0]["agree"], "1/2")
+
+    def test_split_vote_resolved_by_a_refuted_defect(self):
+        report = self.runs("does-not-guard", "guards", "refuted")
+        self.assertEqual(report["tests"], [])
+        self.assertEqual(len(report["refuted"]), 1)
+        self.assertEqual(report["disputed"], [])
+
+    def test_split_vote_without_a_confirmation_stays_disputed(self):
+        report = self.runs("does-not-guard", "guards", None)
+        self.assertEqual(len(report["disputed"]), 1)
+        self.assertEqual(report["tests"], [])
+
+    def test_inconclusive_confirmation_does_not_decide(self):
+        report = self.runs("does-not-guard", "guards", "inconclusive")
+        self.assertEqual(len(report["disputed"]), 1)
+
+
 class MainTest(unittest.TestCase):
     def run_main(self, runs, *args):
         with tempfile.TemporaryDirectory() as work:
@@ -329,7 +402,7 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             code, out, _ = self.run_main([raw_run("guards")], "--out-json", os.path.join(work, "o.json"))
         self.assertEqual(code, 0)
-        self.assertEqual(out.strip(), "judge-tests: 1 guards, 0 does-not-guard, 0 untestable, 0 cannot-judge, "
+        self.assertEqual(out.strip(), "claim-mutation-judge: 1 guards, 0 does-not-guard, 0 untestable, 0 cannot-judge, "
                                       "0 refuted, 0 disputed, 3 missing, 0 dropped (1 runs, min-agree 1)")
 
 
