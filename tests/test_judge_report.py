@@ -258,11 +258,32 @@ class MergeTest(unittest.TestCase):
             self.assertEqual(verdicts, {IT: "guards", twin: "does-not-guard"})
 
     def test_null_fields_the_verdict_does_not_use_are_ignored(self):
-        guards = dict(good_entry("guards"), product={"file": None, "line": None, "text": None},
-                      evidence={"file": None})
+        guards = dict(good_entry("guards"), evidence={"file": None}, why=None, fix=None)
         verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [guards]}, ROOT, [])
         self.assertEqual(dropped, [])
         self.assertEqual(verified[0]["verdict"], "guards")
+
+    def guards_with_product(self, **changes):
+        product = {"file": CONTROLLER, "line": line_of(CONTROLLER, "owners.save(owner);"), "text": "owners.save(owner);"}
+        product.update(changes)
+        return dict(good_entry("guards"), product=product)
+
+    def test_guards_may_name_the_line_the_defect_goes_in(self):
+        verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [self.guards_with_product()]}, ROOT, [])
+        self.assertEqual((dropped, verified[0]["verdict"]), ([], "guards"))
+        self.assertEqual(verified[0]["product"]["text"], "owners.save(owner);")
+
+    def test_guards_product_line_that_is_not_there_is_dropped(self):
+        entry = self.guards_with_product(text="no such line")
+        verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [entry]}, ROOT, [])
+        self.assertEqual(verified[0]["verdict"], "cannot-judge")
+        self.assertIn("product가 그 줄에 없다", dropped[0]["reason"])
+
+    def test_guards_product_in_test_code_is_dropped(self):
+        entry = self.guards_with_product(file=IT, line=1, text="package")
+        verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [entry]}, ROOT, [])
+        self.assertEqual(verified[0]["verdict"], "cannot-judge")
+        self.assertIn("테스트 코드", dropped[0]["reason"])
 
     def test_unread_that_is_not_a_list_is_ignored(self):
         for value in (True, 1, "x", {"file": "a"}):
@@ -323,6 +344,31 @@ class ReportDetailsTest(unittest.TestCase):
         report, text = self.report(["", ""])
         self.assertEqual(report["summary"]["guards_with_note"], 0)
         self.assertNotIn("비고 있음", text)
+
+
+class GuardsConfirmationTest(unittest.TestCase):
+    def run_with(self, status):
+        run = raw_run("guards")
+        run["tests"][0]["confirmation"] = {"status": status, "note": "결함을 넣고 돌림"}
+        run["mode"] = "confirm"
+        return jr.build_report([run], ROOT, 1, [])
+
+    def test_confirmed_guard_stays_a_guard_and_shows_in_the_table(self):
+        report = self.run_with("confirmed")
+        text = jr.render_markdown(report)
+        self.assertEqual(report["summary"]["guards"], 1)
+        self.assertIn("실행으로 확인(실패함)", text)
+        self.assertEqual(report["summary"]["confirmations"], {"confirmed": 1})
+
+    def test_refuted_guard_moves_to_the_refuted_section(self):
+        report = self.run_with("refuted")
+        text = jr.render_markdown(report)
+        self.assertEqual((report["summary"]["guards"], report["summary"]["refuted"]), (0, 1))
+        self.assertIn("지킴으로 판정", text)
+
+    def test_unrun_guard_says_so(self):
+        text = jr.render_markdown(self.run_with("not-run"))
+        self.assertIn("실행 안 함", text)
 
 
 class ConfirmationOutranksVotesTest(unittest.TestCase):

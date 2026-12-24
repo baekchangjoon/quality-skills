@@ -25,7 +25,7 @@ metadata:
 1. **범위를 정한다.** 부르는 쪽이 준 테스트 파일이 범위다. 받지 못했으면 묻는다. 결과 폴더는 대상 저장소 밖에 둔다. 부르는 쪽이 주지 않았으면 임시 폴더를 만든다.
 2. **판정한다(읽기).** 서로 독립인 서브에이전트 세션 2개에 같은 요청([아래 요청문](#판정-세션에-주는-요청문))을 준다. 세션마다 결과 JSON을 하나씩 쓴다(`run1.json`, `run2.json`). 판정 세션은 대상 저장소에 쓰지 않고, 테스트를 돌리지 않고, 서비스를 띄우지 않고, 네트워크를 쓰지 않는다. 서브에이전트를 시작하는 도구가 없으면 띄울 수 없는 것으로 본다. 그때는 직접 판정하지 말고(독립이 아니다) 아래 요청문 템플릿으로 `<결과 폴더>/prompt1.txt`, `prompt2.txt`를 만들어 부르는 쪽에 주고, 독립 세션 2개를 돌려 달라고 하고 멈춘다. 부르는 쪽이 결과 JSON 경로 두 개를 알려 주면 3번부터 이어서 한다.
 3. **병합한다.** `judge_report.py`에 두 결과를 넘겨 인용한 줄을 검증하고 합친다([보고서 만들기](#보고서-만들기)).
-4. **확인한다(실행).** 어느 한 세션이라도 `does-not-guard`로 낸 항목마다, 진행 세션이 직접 결함을 사본에 넣고 그 테스트를 돌린다([확인 단계](references/confirm.md)). 세션 하나만 지적한 항목도 확인한다. 실행이 가장 믿을 만한 근거이고, 판정이 갈린 항목일수록 확인이 알려 주는 것이 많다. 환경이 안 되면 하지 않고 `not-run`으로 적는다.
+4. **확인한다(실행).** `guards`나 `does-not-guard`로 판정된 테스트마다, 진행 세션이 직접 결함을 사본에 넣고 그 테스트를 돌린다([확인 단계](references/confirm.md)). `does-not-guard`는 결함이 있어도 통과하는지, `guards`는 결함이 있으면 그 단언에서 실패하는지 본다. 어느 한 세션이라도 `does-not-guard`로 낸 항목은 판정이 갈려도 확인한다. 실행이 가장 믿을 만한 근거이고, 판정이 갈린 항목일수록 확인이 알려 주는 것이 많다. 환경이 안 되면 하지 않고 `not-run`으로 적는다.
 5. **보고서를 다시 만든다.** 확인 기록을 더해 `judge.md`를 만든다. 결과는 권고다.
 
 ## 프로필
@@ -136,7 +136,8 @@ claim-mutation-judge 스킬로 테스트를 판정한다(판정 세션: 읽기�
       "line": 41,
       "verdict": "guards",
       "claim": "제목을 바꾸면 바뀐 제목으로 읽힌다",
-      "caught_defect": "수정 처리에서 저장을 빼면 다시 읽은 title이 달라 실패한다"
+      "caught_defect": "수정 처리에서 저장을 빼면 다시 읽은 title이 달라 실패한다",
+      "product": {"file": "src/main/java/blog/ArticleService.java", "line": 52, "text": "articles.save(article);"}
     },
     {
       "test": "ArticleApiIT.publishMarksPublished",
@@ -162,7 +163,7 @@ claim-mutation-judge 스킬로 테스트를 판정한다(판정 세션: 읽기�
 | `verdict` | 필드 |
 |---|---|
 | 모두 | `test`(`클래스.메서드`), `file`, `line`(메서드 선언 줄), `verdict`, `claim` |
-| `guards` | `caught_defect`. `note`는 선택 |
+| `guards` | `caught_defect`, `product`(`file`, `line`, `text`: 그 결함을 넣을 제품 줄. 확인 단계가 쓴다). `note`는 선택 |
 | `does-not-guard` | `kind`, `evidence`(`line`, `text`, 선택인 `file`), `product`(`file`, `line`, `text`), `surviving_defect`, `why`, `fix`, `confidence`(`high` 또는 `medium`) |
 | `untestable` | `product`(`file`, `line`, `text`), `why` |
 | `cannot-judge` | `why` |
@@ -200,5 +201,5 @@ python3 scripts/judge_report.py run1.json run2.json --root <대상 저장소> --
 - `guards`의 `caught_defect`는 검증하지 않는다. 약한 테스트를 `guards`로 잘못 판정하는 것은 여러 실행을 합칠 때만 일부 걸러진다.
 - 한 파일에 같은 이름의 테스트 메서드가 둘 이상이면(오버로드, `@Nested`) 하나로 본다.
 - 테스트마다 제품 코드를 여는 일이라 테스트 수에 비례해 비용이 든다. 판정 세션이 둘이라 읽는 비용이 두 배다.
-- 확인 단계는 `does-not-guard`로 지적한 항목만 실행한다. `guards`로 잘못 판정한 약한 테스트는 확인하지 않는다.
+- 확인 단계는 결함 하나만 넣어 본다. `guards`가 확인돼도 다른 결함에서는 통과할 수 있다. `untestable`과 `cannot-judge`는 넣을 결함이 없어 확인하지 못한다.
 - 확인은 기본으로 3번 돌린다(결함 하나마다 서비스를 3번 띄운다). 시간, 순서, 무작위 값에 기대는 테스트는 3번으로도 우연을 못 거를 수 있으니 반복 횟수를 더 준다. 횟수를 1로 줄이면 한 번의 결과일 뿐이다.
