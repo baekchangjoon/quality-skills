@@ -265,6 +265,10 @@ def validate_entry(entry):
     if verdict == "guards":
         if not is_text(entry.get("caught_defect")):
             return _bad("caught_defect")
+        if "product" in entry:  # where the defect goes; the confirming step needs it
+            problem = _check_located(entry, "product", True)
+            if problem:
+                return problem
     elif verdict == "does-not-guard":
         if not is_text(entry.get("kind")):
             return _bad("kind")
@@ -349,7 +353,8 @@ def verify_run(run, root, product_roots, run_number=1):
         item = json.loads(json.dumps(raw))
         item["file"] = normalize_path(item["file"])
         located = [("file", item)]
-        used = {"does-not-guard": ("evidence", "product"), "untestable": ("product",)}.get(item["verdict"], ())
+        used = {"does-not-guard": ("evidence", "product"), "untestable": ("product",),
+                "guards": ("product",) if "product" in item else ()}.get(item["verdict"], ())
         for field in used:  # fields the verdict does not use are never read, whatever they hold
             if "file" in item[field]:
                 item[field]["file"] = normalize_path(item[field]["file"])
@@ -385,7 +390,7 @@ def verify_run(run, root, product_roots, run_number=1):
                 problems.append("evidence가 그 줄에 없다")
             else:
                 evidence["line"] = found
-        if item["verdict"] in ("does-not-guard", "untestable"):
+        if item["verdict"] in ("does-not-guard", "untestable") or (item["verdict"] == "guards" and "product" in item):
             product = item["product"]
             if is_test_code(product["file"], scope_files, product_roots):
                 problems.append("product.file이 테스트 코드다")
@@ -438,10 +443,11 @@ def merge_runs(verified, min_agree):
         counts = {verdict: len([1 for _, item in cast if item["verdict"] == verdict]) for verdict in VERDICTS}
         winners = [verdict for verdict in VERDICTS if counts[verdict] >= min_agree]
         # A confirmation that ran the test with the defect in place outranks the votes.
-        decisive = [(number, item) for number, item in cast if item["verdict"] == "does-not-guard"
+        decisive = [(number, item) for number, item in cast if item["verdict"] in ("does-not-guard", "guards")
                     and item.get("confirmation", {}).get("status") in ("confirmed", "refuted")]
+        decisive.sort(key=lambda pair: pair[1]["verdict"] != "does-not-guard")  # a confirmed hole first
         if decisive:
-            winners = ["does-not-guard"]
+            winners = [decisive[0][1]["verdict"]]
         if len(winners) != 1:
             first = cast[0][1]
             disputed.append({"file": first["file"], "test": first["test"], "line": first["line"],
@@ -449,6 +455,7 @@ def merge_runs(verified, min_agree):
             continue
         agreeing_cast = [(number, item) for number, item in cast if item["verdict"] == winners[0]]
         if decisive:
+            decisive = [pair for pair in decisive if pair[1]["verdict"] == winners[0]]
             agreeing_cast = decisive + [pair for pair in agreeing_cast if pair not in decisive]
         agreeing = [item for _, item in agreeing_cast]
         chosen = dict(agreeing[0])
@@ -505,8 +512,7 @@ def build_report(runs, root, min_agree, product_roots):
         verified.append(entries)
         dropped.extend(run_dropped)
     merged, disputed = merge_runs(verified, min_agree)
-    refuted = [item for item in merged if item["verdict"] == "does-not-guard"
-               and item.get("confirmation", {}).get("status") == "refuted"]
+    refuted = [item for item in merged if item.get("confirmation", {}).get("status") == "refuted"]
     tests = [item for item in merged if item not in refuted]
 
     scope_files = sorted({normalize_path(item) for run in runs for item in run["scope"]["files"]})
@@ -552,6 +558,8 @@ def build_report(runs, root, min_agree, product_roots):
 # ---- output ------------------------------------------------------------------
 
 CONFIRM_LABELS = {"confirmed": "확인됨", "refuted": "반증됨", "inconclusive": "확인 못 함", "not-run": "실행 안 함"}
+# For a guards verdict "confirmed" means the test failed with the defect in place.
+GUARD_CONFIRM_LABELS = {"confirmed": "실행으로 확인(실패함)", "inconclusive": "확인 못 함", "not-run": "실행 안 함"}
 
 
 def summary_line(report):
@@ -628,7 +636,7 @@ def render_markdown(report):
         "",
         "이 보고서는 권고다. 모델이 코드를 읽고 낸 판정이며, 인용한 줄이 실제로 있는지만 확인했다. "
         "\"지킴\"은 모델이 그렇게 판단했다는 뜻이고, 테스트가 충분하다는 보증이 아니다."
-        + (" \"확인됨\"은 에이전트가 결함을 넣어 돌려 봤다고 적은 것이다." if report["mode"] == "confirm" else ""),
+        + (" \"확인\"은 에이전트가 결함을 넣어 돌려 봤다고 적은 것이다." if report["mode"] == "confirm" else ""),
         "",
     ]
 
@@ -683,7 +691,8 @@ def render_markdown(report):
     if report["refuted"]:
         lines += ["## 반증된 지적", ""]
         lines += _table(["테스트", "위치", "넣은 결함", "기록"], [
-            [item["test"], _where(item), item["surviving_defect"], item["confirmation"].get("note", "")]
+            [item["test"], _where(item) + (" (지킴으로 판정)" if item["verdict"] == "guards" else ""),
+             item.get("surviving_defect") or item.get("caught_defect", ""), item["confirmation"].get("note", "")]
             for item in report["refuted"]])
 
     if report["dropped"]:
@@ -698,8 +707,10 @@ def render_markdown(report):
 
     if by_verdict["guards"]:
         lines += ["## 지킴", ""]
-        lines += _table(["테스트", "위치", "잡는 결함", "비고"], [
-            [item["test"], _where(item), normalize(item["caught_defect"]), _with_variants(item, "note")]
+        lines += _table(["테스트", "위치", "잡는 결함", "실행 확인", "비고"], [
+            [item["test"], _where(item), normalize(item["caught_defect"]),
+             GUARD_CONFIRM_LABELS.get(item.get("confirmation", {}).get("status"), "하지 않음"),
+             _with_variants(item, "note")]
             for item in by_verdict["guards"]])
 
     return "\n".join(lines).rstrip("\n") + "\n"
