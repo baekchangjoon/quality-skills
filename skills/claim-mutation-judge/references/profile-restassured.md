@@ -68,6 +68,7 @@ void changeNicknamePersists() {
     {
       "defect": "save 호출을 지운다",
       "product": {"file": "src/main/java/app/AccountController.java", "line": 72, "text": "accounts.save(account);"},
+      "mutated": "(삭제)",
       "expect": "pass",
       "assertion": {"line": 40, "text": "Accounts.authed().get(\"/api/accounts/{id}\", id).then().statusCode(200);"},
       "kind": "write-not-read-back",

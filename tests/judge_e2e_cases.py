@@ -48,6 +48,7 @@ def defect(expect="pass", product=None, assertion=None, **over):
     if expect == "pass":
         item.update({"kind": "write-not-read-back", "fix": "수정 뒤 GET에서 바꾼 값을 확인한다"})
     item.update(over)
+    item.setdefault("mutated", "(변경) " + item["defect"])
     return item
 
 
@@ -66,12 +67,19 @@ def run(tests, files=None, **top):
     return data
 
 
-def cid(method, product=SAVE, file=IT):
-    return f"{file}::{method}::{product['file']}:{product['line']}"
+def short_hash(text):
+    value = 2166136261
+    for byte in " ".join(text.split()).encode("utf-8"):
+        value = ((value ^ byte) * 16777619) & 0xFFFFFFFF
+    return "%06x" % (value & 0xFFFFFF)
 
 
-def record(method="updatePersists", result="passed", runs=3, passed=None, product=SAVE, **over):
-    item = {"id": cid(method, product), "result": result, "runs": runs,
+def cid(method, product=SAVE, file=IT, defect_text="save 호출을 지운다"):
+    return f"{file}::{method}::{product['file']}:{product['line']}#{short_hash('(변경) ' + defect_text)}"
+
+
+def record(method="updatePersists", result="passed", runs=3, passed=None, product=SAVE, defect_text="save 호출을 지운다", **over):
+    item = {"id": cid(method, product, defect_text=defect_text), "result": result, "runs": runs,
             "passed": (runs if result == "passed" else 0) if passed is None else passed,
             "command": "mvn -q test -Dtest=OwnerApiIT#%s" % method, "note": "결함을 넣어 돌림"}
     if result == "failed":
@@ -173,6 +181,28 @@ class JudgeReportAcceptance(unittest.TestCase):
         self.assertEqual(len(self.find_test(data, "updatePersists")["defects"]), 2)
         data = self.report([run([entry()]), run([entry()])])
         self.assertEqual(len(self.find_test(data, "updatePersists")["defects"]), 1)
+
+    def test_two_defects_on_one_line_are_both_candidates(self):
+        a = defect("fail", mutated="// removed")
+        b = defect("pass", defect="save 전에 city를 비운다", mutated="owner.setCity(null); owners.save(owner);")
+        data = self.report([run([entry("updatePersists", a)]), run([entry("updatePersists", b)])])
+        item = self.find_test(data, "updatePersists")
+        self.assertEqual(len(item["defects"]), 2)
+        self.assertEqual(len({d["id"] for d in item["defects"]}), 2)
+
+    def test_records_without_the_numbers_they_rest_on_are_not_verdicts(self):
+        for bad in ({"id": cid("updatePersists"), "result": "passed"},
+                    dict(record(result="passed"), runs=0, passed=0),
+                    {"id": cid("updatePersists"), "result": "failed", "runs": 3, "passed": 0}):
+            data = self.report([run([entry()])], records=[bad])
+            self.assertEqual(self.find_test(data, "updatePersists")["verdict"], "unverified", bad)
+
+    def test_two_records_for_one_candidate_are_not_used(self):
+        for records in ([record(result="passed"), record(result="failed", runs=3, passed=0)],
+                        [record(result="failed", runs=3, passed=0), record(result="passed")]):
+            data = self.report([run([entry()])], records=records)
+            self.assertEqual(self.find_test(data, "updatePersists")["verdict"], "unverified")
+            self.assertEqual(len(data["dropped"]), 1)
 
     def test_a_record_that_does_not_add_up_is_inconclusive(self):
         data = self.report([run([entry()])], records=[record(result="passed", runs=3, passed=2)])
@@ -290,9 +320,10 @@ class JudgeReportAcceptance(unittest.TestCase):
         second = run([entry("updatePersists", defect("fail"), dict(phone, expect="pass", kind="existence-only",
                                                                     fix="본문의 값을 확인한다", note="상태 코드만 본다")),
                       entry("createReturnsId", phone)])
-        records = [record("updatePersists", "passed", product=PATTERN),
+        records = [record("updatePersists", "passed", product=PATTERN, defect_text="전화번호 검사를 지운다"),
                    record("updatePersists", "failed", runs=3, passed=0),
-                   record("createReturnsId", "failed", runs=3, passed=0, product=PATTERN, failed_at=dict(CREATE_STATUS),
+                   record("createReturnsId", "failed", runs=3, passed=0, product=PATTERN, defect_text="전화번호 검사를 지운다",
+                          failed_at=dict(CREATE_STATUS),
                           note="3번 모두 201 단언에서 실패, 되돌린 뒤 통과")]
         code, out, err = self.run_report([first, second], "--format", "markdown", records=records)
         self.assertEqual(code, 0, err)

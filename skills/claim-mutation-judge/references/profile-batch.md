@@ -93,6 +93,7 @@ void monthlyReportSucceeds() throws Exception {
     {
       "defect": "요약 파일을 쓰는 줄을 지운다",
       "product": {"file": "src/main/java/batch/report/SummaryTasklet.java", "line": 44, "text": "Files.writeString(summaryPath, content);"},
+      "mutated": "(삭제)",
       "expect": "pass",
       "assertion": {"line": 31, "text": "assertEquals(0, exit);"},
       "kind": "loose-status",
