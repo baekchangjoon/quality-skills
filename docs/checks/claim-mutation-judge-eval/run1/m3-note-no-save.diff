@@ -1,0 +1,12 @@
+diff --git a/src/main/java/demo/OrderService.java b/src/main/java/demo/OrderService.java
+index 68d6004..cf6cb75 100644
+--- a/src/main/java/demo/OrderService.java
++++ b/src/main/java/demo/OrderService.java
+@@ -36,7 +36,6 @@ class OrderService {
+ 
+     Order changeNote(int id, String note) {
+         Order changed = get(id).withNote(note);
+-        store.save(changed);
+         return changed;
+     }
+ 

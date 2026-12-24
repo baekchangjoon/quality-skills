@@ -1,0 +1,4 @@
+POST {"id":1,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [201]
+GET 1 {"id":1,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [200]
+DELETE 1  [204]
+GET 1 {"id":1,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [200]

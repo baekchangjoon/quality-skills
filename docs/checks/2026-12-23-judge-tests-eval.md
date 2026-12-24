@@ -1,5 +1,7 @@
 # judge-tests를 3회차 커밋에 돌린 결과 (2026-12-23)
 
+> 2026-12-24에 이 스킬은 실행으로 확인한 결과만 내는 `claim-mutation-judge`로 바뀌었다. 아래는 바뀌기 전 `judge-tests`의 기록이고 내용은 고치지 않았다. 바뀐 점은 [2026-12-24 요구사항명세](../superpowers/requirements/2026-12-24-claim-mutation-judge-requirements.md)에 있다.
+
 `judge-tests` 스킬을 2026-12-23 backend-samples 확인의 3회차 커밋 둘에 돌렸다. 스킬 없이 같은 과제를 맡긴 결과와 비교했고, 확인 모드를 한 번 돌렸다. 요구사항명세(`docs/superpowers/requirements/2026-12-23-judge-tests-requirements.md`)의 REQ-019~025를 확인하는 문서다.
 
 ## 요약

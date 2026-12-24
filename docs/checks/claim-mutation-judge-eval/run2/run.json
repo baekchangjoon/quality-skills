@@ -1,0 +1,145 @@
+{
+  "skill": "claim-mutation-judge",
+  "profile": "restassured-blackbox",
+  "scope": {
+    "files": [
+      "src/test/java/api/OrderApiIT.java"
+    ]
+  },
+  "run_env": {
+    "copy": "/tmp/tmp.9DVqRDkrXU/claim-mutation",
+    "port": 18473,
+    "pgids": [
+      7922,
+      8386,
+      8681,
+      8978,
+      9230
+    ]
+  },
+  "tests": [
+    {
+      "test": "OrderApiIT.createdOrderGetsAnId",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 46,
+      "verdict": "guards",
+      "claim": "주문을 만들면 id가 붙는다",
+      "evidence": {
+        "line": 50,
+        "text": ".body(\"id\", notNullValue());"
+      },
+      "mutation": {
+        "file": "src/main/java/demo/Order.java",
+        "line": 16,
+        "text": "\"{\\\"id\\\":%d,\\\"item\\\":\\\"%s\\\",\\\"quantity\\\":%d,\\\"grade\\\":\\\"%s\\\",\\\"points\\\":%d,\\\"note\\\":\\\"%s\\\",\\\"status\\\":\\\"%s\\\"}\",",
+        "change": "16~17줄: 응답 JSON에 id를 넣는 부분(형식 문자열의 id 필드와 인자 id)을 지운다"
+      },
+      "run": {
+        "command": "mvn -B -o -Dmaven.repo.local=<work>/m2 test -Dorder.base-url=http://localhost:18473 '-Dtest=OrderApiIT#createdOrderGetsAnId'",
+        "baseline": {
+          "result": "pass",
+          "tests_run": 1
+        },
+        "probe": {
+          "request": "POST /api/orders {item: pen, quantity: 3, grade: BASIC, points: 0}",
+          "before": "201, id 필드 있음(id=6)",
+          "after": "201, id 필드 없음"
+        },
+        "mutated": {
+          "result": "fail",
+          "tests_run": 1,
+          "failure": "OrderApiIT.createdOrderGetsAnId:50 1 expectation failed. Expected: not null, Actual: null"
+        },
+        "control": {
+          "result": "pass",
+          "tests_run": 1
+        }
+      },
+      "note": "id는 기본형 int다. 번호를 매기지 않아 id가 늘 0이 되는 결함은 넣어 보지 않았고, 있는지만 보는 단언이라 통과할 수 있다."
+    },
+    {
+      "test": "OrderApiIT.changeNoteIsSaved",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 55,
+      "verdict": "does-not-guard",
+      "kind": "write-not-read-back",
+      "claim": "메모를 바꾸면 저장된다",
+      "evidence": {
+        "line": 61,
+        "text": "api().get(\"/api/orders/{id}\", id).then().statusCode(200);"
+      },
+      "mutation": {
+        "file": "src/main/java/demo/OrderService.java",
+        "line": 39,
+        "text": "store.save(changed);",
+        "change": "changeNote의 save 호출을 지운다"
+      },
+      "why": "PUT 응답은 저장하지 않아도 바뀐 메모를 그대로 돌려주고, 뒤의 GET은 200만 확인하고 note를 보지 않는다",
+      "fix": "뒤의 GET 응답에서 note가 \"leave at the door\"인지 확인한다",
+      "run": {
+        "command": "mvn -B -o -Dmaven.repo.local=<work>/m2 test -Dorder.base-url=http://localhost:18473 '-Dtest=OrderApiIT#changeNoteIsSaved'",
+        "baseline": {
+          "result": "pass",
+          "tests_run": 1
+        },
+        "probe": {
+          "request": "POST /api/orders로 만든 주문에 PUT /api/orders/{id} {note: leave at the door} 뒤 GET /api/orders/{id}",
+          "before": "200, note=\"leave at the door\"",
+          "after": "200, note=\"\""
+        },
+        "mutated": {
+          "result": "pass",
+          "tests_run": 1
+        }
+      }
+    },
+    {
+      "test": "OrderApiIT.deletedOrderIsGone",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 74,
+      "verdict": "guards",
+      "claim": "지운 주문은 없어진다",
+      "evidence": {
+        "line": 77,
+        "text": "api().get(\"/api/orders/{id}\", id).then().statusCode(404);"
+      },
+      "mutation": {
+        "file": "src/main/java/demo/OrderService.java",
+        "line": 51,
+        "text": "store.delete(id);",
+        "change": "delete의 저장소 삭제 호출을 지운다"
+      },
+      "run": {
+        "command": "mvn -B -o -Dmaven.repo.local=<work>/m2 test -Dorder.base-url=http://localhost:18473 '-Dtest=OrderApiIT#deletedOrderIsGone'",
+        "baseline": {
+          "result": "pass",
+          "tests_run": 1
+        },
+        "probe": {
+          "request": "POST /api/orders로 만든 주문에 DELETE /api/orders/{id} 뒤 GET /api/orders/{id}",
+          "before": "404",
+          "after": "200, 주문 본문이 그대로 나옴"
+        },
+        "mutated": {
+          "result": "fail",
+          "tests_run": 1,
+          "failure": "OrderApiIT.deletedOrderIsGone:77 1 expectation failed. Expected status code <404> but was <200>."
+        },
+        "control": {
+          "result": "pass",
+          "tests_run": 1
+        }
+      }
+    },
+    {
+      "test": "OrderApiIT.cancelledOrderCannotBeChanged",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 102,
+      "verdict": "unverified",
+      "reason": "test-not-executed",
+      "claim": "취소한 주문은 바꿀 수 없다",
+      "why": "@Disabled(\"waiting for the refund API\")가 붙어 있어 돌지 않는다. 결함을 넣거나 돌리지 않았다"
+    }
+  ],
+  "unread": []
+}

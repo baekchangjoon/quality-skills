@@ -1,0 +1,14 @@
+diff --git a/src/main/java/demo/OrderService.java b/src/main/java/demo/OrderService.java
+index 68d6004..72e1e6e 100644
+--- a/src/main/java/demo/OrderService.java
++++ b/src/main/java/demo/OrderService.java
+@@ -13,9 +13,6 @@ class OrderService {
+         if (item.isBlank()) {
+             throw new RuleViolation();
+         }
+-        if (quantity < 1) {
+-            throw new RuleViolation();
+-        }
+         if (quantity > 100) {
+             throw new RuleViolation();
+         }

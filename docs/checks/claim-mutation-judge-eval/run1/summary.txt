@@ -1,0 +1,48 @@
+copy=/tmp/tmp.Ko3HX5kLcb/claim-mutation port=18080
+baseline listening pid=2115 pgid=2115 expected=2115
+baseline createdOrderCanBeRead exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.738 s -- in api.OrderApiIT
+baseline createdOrderGetsAnId exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.421 s -- in api.OrderApiIT
+baseline changeNoteIsSaved exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.489 s -- in api.OrderApiIT
+baseline cancelMarksCancelled exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.370 s -- in api.OrderApiIT
+baseline deletedOrderIsGone exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.339 s -- in api.OrderApiIT
+baseline quantityBelowOneIsRejected exit=0 Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.987 s -- in api.OrderApiIT
+baseline vipWithFewPointsIsRejected exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.896 s -- in api.OrderApiIT
+baseline vipOverFiveHundredItemsIsRejected exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.914 s -- in api.OrderApiIT
+baseline cancelledOrderCannotBeChanged exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 0.029 s -- in api.OrderApiIT
+m1-create-no-save listening pid=3239 pgid=3239 expected=3239
+m1-create-no-save createdOrderCanBeRead exit=1 Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.329 s <<< FAILURE! -- in api.OrderApiIT
+    [ERROR]   OrderApiIT.createdOrderCanBeRead:39 1 expectation failed.
+m1-create-no-save reverted
+m2-id-null listening pid=3579 pgid=3579 expected=3579
+m2-id-null createdOrderGetsAnId exit=1 Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.336 s <<< FAILURE! -- in api.OrderApiIT
+    [ERROR]   OrderApiIT.createdOrderGetsAnId:50 1 expectation failed.
+m2-id-null reverted
+m3-note-no-save listening pid=3919 pgid=3919 expected=3919
+m3-note-no-save changeNoteIsSaved exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.464 s -- in api.OrderApiIT
+m3-note-no-save reverted
+m4-cancel-no-save listening pid=4259 pgid=4259 expected=4259
+m4-cancel-no-save cancelMarksCancelled exit=1 Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.655 s <<< FAILURE! -- in api.OrderApiIT
+    [ERROR]   OrderApiIT.cancelMarksCancelled:69 1 expectation failed.
+m4-cancel-no-save reverted
+m5-delete-no-remove listening pid=4599 pgid=4599 expected=4599
+m5-delete-no-remove deletedOrderIsGone exit=1 Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.567 s <<< FAILURE! -- in api.OrderApiIT
+    [ERROR]   OrderApiIT.deletedOrderIsGone:77 1 expectation failed.
+m5-delete-no-remove reverted
+m6-no-quantity-min listening pid=4939 pgid=4939 expected=4939
+m6-no-quantity-min quantityBelowOneIsRejected exit=1 Tests run: 2, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 1.185 s <<< FAILURE! -- in api.OrderApiIT
+    [ERROR]   OrderApiIT.quantityBelowOneIsRejected:84 1 expectation failed.
+    [ERROR]   OrderApiIT.quantityBelowOneIsRejected:84 1 expectation failed.
+m6-no-quantity-min reverted
+m7-no-vip-points listening pid=5279 pgid=5279 expected=5279
+m7-no-vip-points vipWithFewPointsIsRejected exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.094 s -- in api.OrderApiIT
+m7-no-vip-points reverted
+m8-no-vip-quantity listening pid=5618 pgid=5618 expected=5618
+m8-no-vip-quantity vipOverFiveHundredItemsIsRejected exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.101 s -- in api.OrderApiIT
+m8-no-vip-quantity reverted
+control listening pid=5918 pgid=5918 expected=5918
+control createdOrderCanBeRead exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.580 s -- in api.OrderApiIT
+control createdOrderGetsAnId exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.533 s -- in api.OrderApiIT
+control cancelMarksCancelled exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.458 s -- in api.OrderApiIT
+control deletedOrderIsGone exit=0 Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.384 s -- in api.OrderApiIT
+control quantityBelowOneIsRejected exit=0 Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.018 s -- in api.OrderApiIT
+cleanup done

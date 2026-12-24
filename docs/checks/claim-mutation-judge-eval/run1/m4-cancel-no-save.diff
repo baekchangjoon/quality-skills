@@ -1,0 +1,12 @@
+diff --git a/src/main/java/demo/OrderService.java b/src/main/java/demo/OrderService.java
+index 68d6004..7191855 100644
+--- a/src/main/java/demo/OrderService.java
++++ b/src/main/java/demo/OrderService.java
+@@ -42,7 +42,6 @@ class OrderService {
+ 
+     Order cancel(int id) {
+         Order cancelled = get(id).withStatus("CANCELLED");
+-        store.save(cancelled);
+         return cancelled;
+     }
+ 

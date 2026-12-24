@@ -1,0 +1,71 @@
+[baseline] service up, listener pid 7922 in group 7922
+[baseline] test changeNoteIsSaved rc=0 [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.684 s -- in api.OrderApiIT
+[baseline] test deletedOrderIsGone rc=0 [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.522 s -- in api.OrderApiIT
+[baseline] test createdOrderGetsAnId rc=0 [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.417 s -- in api.OrderApiIT
+[baseline] probe changeNoteIsSaved: POST {"id":4,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [201]
+[baseline] probe changeNoteIsSaved: PUT 4 {"id":4,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"leave at the door","status":"OPEN"} [200]
+[baseline] probe changeNoteIsSaved: GET 4 {"id":4,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"leave at the door","status":"OPEN"} [200]
+[baseline] probe deletedOrderIsGone: POST {"id":5,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [201]
+[baseline] probe deletedOrderIsGone: GET 5 {"id":5,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [200]
+[baseline] probe deletedOrderIsGone: DELETE 5  [204]
+[baseline] probe deletedOrderIsGone: GET 5 {"error":"not found"} [404]
+[baseline] probe createdOrderGetsAnId: POST {"id":6,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [201]
+diff --git a/src/main/java/demo/OrderService.java b/src/main/java/demo/OrderService.java
+index 68d6004..cf6cb75 100644
+--- a/src/main/java/demo/OrderService.java
++++ b/src/main/java/demo/OrderService.java
+@@ -36,7 +36,6 @@ class OrderService {
+ 
+     Order changeNote(int id, String note) {
+         Order changed = get(id).withNote(note);
+-        store.save(changed);
+         return changed;
+     }
+ 
+[mutated-changeNoteIsSaved] service up, listener pid 8386 in group 8386
+[mutated] probe changeNoteIsSaved: POST {"id":1,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [201]
+[mutated] probe changeNoteIsSaved: PUT 1 {"id":1,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"leave at the door","status":"OPEN"} [200]
+[mutated] probe changeNoteIsSaved: GET 1 {"id":1,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [200]
+[mutated] test changeNoteIsSaved rc=0 [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.454 s -- in api.OrderApiIT
+[reverted] changeNoteIsSaved
+diff --git a/src/main/java/demo/OrderService.java b/src/main/java/demo/OrderService.java
+index 68d6004..8cf5630 100644
+--- a/src/main/java/demo/OrderService.java
++++ b/src/main/java/demo/OrderService.java
+@@ -48,7 +48,6 @@ class OrderService {
+ 
+     void delete(int id) {
+         get(id);
+-        store.delete(id);
+     }
+ 
+     static class RuleViolation extends RuntimeException {
+[mutated-deletedOrderIsGone] service up, listener pid 8681 in group 8681
+[mutated] probe deletedOrderIsGone: POST {"id":1,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [201]
+[mutated] probe deletedOrderIsGone: GET 1 {"id":1,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [200]
+[mutated] probe deletedOrderIsGone: DELETE 1  [204]
+[mutated] probe deletedOrderIsGone: GET 1 {"id":1,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [200]
+[mutated] test deletedOrderIsGone rc=1 [ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.482 s <<< FAILURE! -- in api.OrderApiIT
+[reverted] deletedOrderIsGone
+diff --git a/src/main/java/demo/Order.java b/src/main/java/demo/Order.java
+index a4e651a..f82c691 100644
+--- a/src/main/java/demo/Order.java
++++ b/src/main/java/demo/Order.java
+@@ -13,7 +13,7 @@ record Order(int id, String item, int quantity, String grade, int points, String
+ 
+     String toJson() {
+         return String.format(
+-            "{\"id\":%d,\"item\":\"%s\",\"quantity\":%d,\"grade\":\"%s\",\"points\":%d,\"note\":\"%s\",\"status\":\"%s\"}",
+-            id, item, quantity, grade, points, note, status);
++            "{\"item\":\"%s\",\"quantity\":%d,\"grade\":\"%s\",\"points\":%d,\"note\":\"%s\",\"status\":\"%s\"}",
++            item, quantity, grade, points, note, status);
+     }
+ }
+[mutated-createdOrderGetsAnId] service up, listener pid 8978 in group 8978
+[mutated] probe createdOrderGetsAnId: POST {"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [201]
+[mutated] test createdOrderGetsAnId rc=1 [ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.349 s <<< FAILURE! -- in api.OrderApiIT
+[reverted] createdOrderGetsAnId
+[control] service up, listener pid 9230 in group 9230
+[control] test deletedOrderIsGone rc=0 [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.531 s -- in api.OrderApiIT
+[control] test createdOrderGetsAnId rc=0 [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.500 s -- in api.OrderApiIT
+cleaned /tmp/tmp.9DVqRDkrXU/claim-mutation

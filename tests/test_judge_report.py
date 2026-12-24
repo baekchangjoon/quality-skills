@@ -1,4 +1,4 @@
-"""Unit tests for skills/judge-tests/scripts/judge_report.py.
+"""Unit tests for skills/claim-mutation-judge/scripts/judge_report.py.
 
 The out-of-process acceptance cases are in tests/judge_e2e_cases.py
 (run by tests/judge-selftest.sh). These cover the functions directly.
@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPTS_DIR = os.path.join(REPO_ROOT, "skills", "judge-tests", "scripts")
+SCRIPTS_DIR = os.path.join(REPO_ROOT, "skills", "claim-mutation-judge", "scripts")
 SCRIPT = os.path.join(SCRIPTS_DIR, "judge_report.py")
 ROOT = os.path.join(REPO_ROOT, "tests", "judge-fixtures", "repo")
 IT = "src/test/java/api/OwnerApiIT.java"
@@ -43,21 +43,25 @@ def line_of(relative, needle):
 def good_entry(verdict):
     item = {"test": "OwnerApiIT.updatePersists", "file": IT, "line": line_of(IT, "void updatePersists()"),
             "verdict": verdict, "claim": "수정하면 저장된다"}
+    if verdict == "unverified":
+        return dict(item, reason="timeout", why="기동이 2분을 넘었다")
+    item.update({
+        "evidence": {"line": line_of(IT, ".statusCode(302);"), "text": ".statusCode(302);"},
+        "mutation": {"file": CONTROLLER, "line": line_of(CONTROLLER, "owners.save(owner);"),
+                     "text": "owners.save(owner);", "change": "save 호출을 지운다"},
+        "run": {"command": "./mvnw test", "baseline": {"result": "pass", "tests_run": 1},
+                "probe": {"request": "GET /owners/1", "before": "city=B", "after": "city=A"},
+                "mutated": {"result": "pass", "tests_run": 1}}})
     if verdict == "guards":
-        item["caught_defect"] = "저장을 빼면 실패한다"
-    elif verdict == "does-not-guard":
-        item.update({
-            "kind": "write-not-read-back",
-            "evidence": {"line": line_of(IT, ".statusCode(302);"), "text": ".statusCode(302);"},
-            "product": {"file": CONTROLLER, "line": line_of(CONTROLLER, "owners.save(owner);"),
-                        "text": "owners.save(owner);"},
-            "surviving_defect": "save 호출을 지운다", "why": "상태 코드만 본다", "fix": "값을 확인한다",
-            "confidence": "high"})
+        item["run"]["mutated"] = {"result": "fail", "tests_run": 1, "failure": "Expected: B, Actual: A"}
+        item["run"]["control"] = {"result": "pass", "tests_run": 1}
+    else:
+        item.update({"kind": "write-not-read-back", "why": "상태 코드만 본다", "fix": "값을 확인한다"})
     return item
 
 
 def raw_run(verdict, files=None):
-    return {"skill": "judge-tests", "mode": "judge", "profile": "restassured-blackbox",
+    return {"skill": "claim-mutation-judge", "profile": "restassured-blackbox",
             "scope": {"files": [IT] if files is None else files}, "tests": [good_entry(verdict)]}
 
 
@@ -154,7 +158,7 @@ class PathTest(unittest.TestCase):
 
             def citing(product_file=CONTROLLER, evidence_file=None):
                 item = good_entry("does-not-guard")
-                item["product"]["file"] = product_file
+                item["mutation"]["file"] = product_file
                 if evidence_file:
                     item["evidence"]["file"] = evidence_file
                 return item
@@ -183,7 +187,7 @@ class PathTest(unittest.TestCase):
 
 class ValidateEntryTest(unittest.TestCase):
     def test_good_entries(self):
-        for verdict in ("guards", "does-not-guard"):
+        for verdict in ("guards", "does-not-guard", "unverified"):
             self.assertIsNone(jr.validate_entry(good_entry(verdict)))
 
     def test_blank_evidence_is_invalid(self):
@@ -194,16 +198,34 @@ class ValidateEntryTest(unittest.TestCase):
     def test_boolean_is_not_a_line_number(self):
         self.assertIn("line", jr.validate_entry(dict(good_entry("guards"), line=True)))
 
-    def test_empty_confirmation_command_is_allowed(self):
-        entry = dict(good_entry("does-not-guard"), confirmation={"status": "not-run", "command": "", "note": ""})
-        self.assertIsNone(jr.validate_entry(entry))
-
-    def test_unknown_confirmation_status(self):
-        entry = dict(good_entry("does-not-guard"), confirmation={"status": "done"})
-        self.assertIn("confirmation", jr.validate_entry(entry))
+    def test_a_verdict_needs_the_change_that_was_made(self):
+        for verdict in ("guards", "does-not-guard"):
+            entry = good_entry(verdict)
+            entry["mutation"]["change"] = ""
+            self.assertIn("mutation.change", jr.validate_entry(entry))
 
     def test_non_object(self):
         self.assertTrue(jr.validate_entry("guards"))
+
+
+class RecordProblemsTest(unittest.TestCase):
+    def test_good_records(self):
+        for verdict in ("guards", "does-not-guard"):
+            self.assertEqual(jr.record_problems(good_entry(verdict)), [])
+
+    def test_every_problem_is_listed(self):
+        entry = dict(good_entry("guards"), run={})
+        text = " ".join(jr.record_problems(entry))
+        for name in ("command", "baseline", "probe", "mutated", "control"):
+            self.assertIn("run." + name, text)
+
+    def test_wrong_types_do_not_crash(self):
+        for value in (None, 1, "x", [], True):
+            for name in ("command", "baseline", "probe", "mutated", "control"):
+                entry = good_entry("guards")
+                entry["run"][name] = value
+                if (name, value) != ("command", "x"):
+                    self.assertTrue(jr.record_problems(entry), (name, value))
 
 
 class EvidenceTest(unittest.TestCase):
@@ -226,7 +248,7 @@ class EvidenceTest(unittest.TestCase):
             with open(os.path.join(repo, product), "wb") as handle:
                 handle.write(b"class Crlf {\r\n  // \xff\xfe broken bytes\r\n  int limit = 30;\r\n}\r\n")
             entry = good_entry("does-not-guard")
-            entry["product"] = {"file": product, "line": 3, "text": "int limit = 30;"}
+            entry["mutation"] = {"file": product, "line": 3, "text": "int limit = 30;", "change": "31로 바꾼다"}
             verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [entry]}, repo, [])
             self.assertEqual(dropped, [])
             self.assertEqual(verified[0]["verdict"], "does-not-guard")
@@ -237,7 +259,7 @@ class MergeTest(unittest.TestCase):
         first, second = raw_run("guards"), raw_run("guards")
         second["tests"][0]["file"] = "./" + second["tests"][0]["file"]
         second["scope"]["files"] = ["./" + IT]
-        report = jr.build_report([first, second], ROOT, 2, [])
+        report = jr.build_report([first, second], ROOT, [])
         self.assertEqual((len(report["tests"]), len(report["disputed"])), (1, 0))
         self.assertEqual(report["scope"]["files"], [IT])
 
@@ -249,27 +271,27 @@ class MergeTest(unittest.TestCase):
             shutil.copyfile(os.path.join(repo, IT), os.path.join(repo, twin))
             run = raw_run("guards", files=[IT, twin])
             run["tests"].append(dict(good_entry("does-not-guard"), test="OtherIT.updatePersists", file=twin))
-            report = jr.build_report([run], repo, 1, [])
+            report = jr.build_report([run], repo, [])
             verdicts = {item["file"]: item["verdict"] for item in report["tests"]}
             self.assertEqual(verdicts, {IT: "guards", twin: "does-not-guard"})
 
     def test_null_fields_the_verdict_does_not_use_are_ignored(self):
-        guards = dict(good_entry("guards"), product={"file": None, "line": None, "text": None},
-                      evidence={"file": None})
-        verified, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [guards]}, ROOT, [])
+        entry = dict(good_entry("unverified"), mutation={"file": None, "line": None, "text": None},
+                     evidence={"file": None}, run=None)
+        checked, dropped = jr.verify_run({"scope": {"files": [IT]}, "tests": [entry]}, ROOT, [])
         self.assertEqual(dropped, [])
-        self.assertEqual(verified[0]["verdict"], "guards")
+        self.assertEqual(checked[0]["verdict"], "unverified")
 
     def test_unread_that_is_not_a_list_is_ignored(self):
         for value in (True, 1, "x", {"file": "a"}):
             run = raw_run("guards")
             run["unread"] = value
-            self.assertEqual(jr.build_report([run], ROOT, 1, [])["unread"], [])
+            self.assertEqual(jr.build_report([run], ROOT, [])["unread"], [])
 
     def test_unread_file_with_unknown_extension_is_listed_once(self):
         run = raw_run("guards", files=[IT, "pytests/test_sample.py"])
         run["unread"] = [{"file": "pytests/test_sample.py", "reason": "프로필 없음"}]
-        report = jr.build_report([run], ROOT, 1, [])
+        report = jr.build_report([run], ROOT, [])
         self.assertEqual(report["unread"], [{"file": "pytests/test_sample.py", "reason": "프로필 없음"}])
         self.assertEqual(report["unchecked_files"], [])
 
@@ -277,7 +299,7 @@ class MergeTest(unittest.TestCase):
         first, second = raw_run("guards"), raw_run("guards")
         first["unread"] = [{"file": "./b/B.java", "reason": "프로필 없음"}, "junk", {"file": "a/A.java"}]
         second["unread"] = [{"file": "b/B.java", "reason": "다른 이유"}, {"file": "a/A.java", "reason": "프로필 없음"}]
-        report = jr.build_report([first, second], ROOT, 2, [])
+        report = jr.build_report([first, second], ROOT, [])
         self.assertEqual(report["unread"], [{"file": "a/A.java", "reason": "프로필 없음"},
                                             {"file": "b/B.java", "reason": "프로필 없음"}])
 
@@ -297,12 +319,6 @@ class MainTest(unittest.TestCase):
                 except SystemExit as stop:
                     code = stop.code
             return code, out.getvalue(), err.getvalue()
-
-    def test_min_agree_out_of_range(self):
-        for value in ("0", "3"):
-            code, _, err = self.run_main([raw_run("guards"), raw_run("guards")], "--min-agree", value)
-            self.assertEqual(code, 2)
-            self.assertIn("--min-agree", err)
 
     def test_product_root_outside_root_is_refused(self):
         code, _, err = self.run_main([raw_run("guards")], "--product-root", "../elsewhere")
@@ -329,8 +345,8 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             code, out, _ = self.run_main([raw_run("guards")], "--out-json", os.path.join(work, "o.json"))
         self.assertEqual(code, 0)
-        self.assertEqual(out.strip(), "judge-tests: 1 guards, 0 does-not-guard, 0 untestable, 0 cannot-judge, "
-                                      "0 refuted, 0 disputed, 3 missing, 0 dropped (1 runs, min-agree 1)")
+        self.assertEqual(out.strip(), "claim-mutation-judge: 1 guards, 0 does-not-guard, 0 unverified, "
+                                      "0 disputed, 3 missing, 0 dropped (1 runs)")
 
 
 class StdlibOnlyTest(unittest.TestCase):

@@ -1,0 +1,12 @@
+diff --git a/src/main/java/demo/Order.java b/src/main/java/demo/Order.java
+index a4e651a..b14f29b 100644
+--- a/src/main/java/demo/Order.java
++++ b/src/main/java/demo/Order.java
+@@ -14,6 +14,6 @@ record Order(int id, String item, int quantity, String grade, int points, String
+     String toJson() {
+         return String.format(
+             "{\"id\":%d,\"item\":\"%s\",\"quantity\":%d,\"grade\":\"%s\",\"points\":%d,\"note\":\"%s\",\"status\":\"%s\"}",
+-            id, item, quantity, grade, points, note, status);
++            null, item, quantity, grade, points, note, status);
+     }
+ }

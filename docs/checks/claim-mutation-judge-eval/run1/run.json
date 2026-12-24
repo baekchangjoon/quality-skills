@@ -1,0 +1,312 @@
+{
+  "skill": "claim-mutation-judge",
+  "profile": "restassured-blackbox",
+  "scope": {
+    "files": [
+      "src/test/java/api/OrderApiIT.java"
+    ]
+  },
+  "run_env": {
+    "copy": "/tmp/tmp.Ko3HX5kLcb/claim-mutation",
+    "port": 18080,
+    "pgids": [
+      2115,
+      3239,
+      3579,
+      3919,
+      4259,
+      4599,
+      4939,
+      5279,
+      5618,
+      5918
+    ]
+  },
+  "tests": [
+    {
+      "test": "OrderApiIT.createdOrderCanBeRead",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 35,
+      "verdict": "guards",
+      "claim": "만든 주문을 다시 읽을 수 있다",
+      "evidence": {
+        "line": 39,
+        "text": ".statusCode(200)"
+      },
+      "mutation": {
+        "file": "src/main/java/demo/OrderService.java",
+        "line": 29,
+        "text": "store.save(order);",
+        "change": "create의 save 호출을 지운다"
+      },
+      "run": {
+        "command": "mvn -B -o -Dmaven.repo.local=<work>/m2 test '-Dtest=OrderApiIT#createdOrderCanBeRead' -Dorder.base-url=http://localhost:18080",
+        "baseline": {
+          "result": "pass",
+          "tests_run": 1
+        },
+        "probe": {
+          "request": "POST /api/orders {pen,3,BASIC,0} 뒤 GET /api/orders/{id}",
+          "before": "200, item=pen, quantity=3",
+          "after": "404"
+        },
+        "mutated": {
+          "result": "fail",
+          "tests_run": 1,
+          "failure": "1 expectation failed. Expected status code <200> but was <404>."
+        },
+        "control": {
+          "result": "pass",
+          "tests_run": 1
+        }
+      }
+    },
+    {
+      "test": "OrderApiIT.createdOrderGetsAnId",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 46,
+      "verdict": "guards",
+      "claim": "만든 주문은 id를 받는다",
+      "evidence": {
+        "line": 50,
+        "text": ".body(\"id\", notNullValue());"
+      },
+      "mutation": {
+        "file": "src/main/java/demo/Order.java",
+        "line": 17,
+        "text": "id, item, quantity, grade, points, note, status);",
+        "change": "응답 JSON의 id 자리에 id 대신 null을 넣는다"
+      },
+      "run": {
+        "command": "mvn -B -o -Dmaven.repo.local=<work>/m2 test '-Dtest=OrderApiIT#createdOrderGetsAnId' -Dorder.base-url=http://localhost:18080",
+        "baseline": {
+          "result": "pass",
+          "tests_run": 1
+        },
+        "probe": {
+          "request": "POST /api/orders {pen,3,BASIC,0}",
+          "before": "201, id=숫자",
+          "after": "201, id=null"
+        },
+        "mutated": {
+          "result": "fail",
+          "tests_run": 1,
+          "failure": "1 expectation failed. JSON path id doesn't match. Expected: not null Actual: null"
+        },
+        "control": {
+          "result": "pass",
+          "tests_run": 1
+        }
+      },
+      "note": "id가 int라서 id를 만드는 줄(OrderService의 store.nextId())을 지워도 id가 없어지지 않고 0이 된다. 그것으로는 claim이 거짓이 됐다고 말하기 어려워 응답에서 id가 비는 변경을 골랐다. toJson은 다른 응답도 함께 쓴다"
+    },
+    {
+      "test": "OrderApiIT.changeNoteIsSaved",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 55,
+      "verdict": "does-not-guard",
+      "claim": "메모를 바꾸면 저장된다",
+      "kind": "write-not-read-back",
+      "evidence": {
+        "line": 61,
+        "text": "api().get(\"/api/orders/{id}\", id).then().statusCode(200);"
+      },
+      "mutation": {
+        "file": "src/main/java/demo/OrderService.java",
+        "line": 39,
+        "text": "store.save(changed);",
+        "change": "changeNote의 save 호출을 지운다"
+      },
+      "why": "PUT 응답의 note는 저장하지 않아도 요청 값이 그대로 나오고, 뒤의 GET은 200만 확인한다",
+      "fix": "뒤의 GET 응답에서 note가 leave at the door인지 확인한다",
+      "run": {
+        "command": "mvn -B -o -Dmaven.repo.local=<work>/m2 test '-Dtest=OrderApiIT#changeNoteIsSaved' -Dorder.base-url=http://localhost:18080",
+        "baseline": {
+          "result": "pass",
+          "tests_run": 1
+        },
+        "probe": {
+          "request": "PUT /api/orders/{id} {note: leave at the door} 뒤 GET /api/orders/{id}",
+          "before": "note=leave at the door",
+          "after": "note=빈 문자열"
+        },
+        "mutated": {
+          "result": "pass",
+          "tests_run": 1
+        }
+      }
+    },
+    {
+      "test": "OrderApiIT.cancelMarksCancelled",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 66,
+      "verdict": "guards",
+      "claim": "취소한 주문은 CANCELLED로 표시된다",
+      "evidence": {
+        "line": 69,
+        "text": "api().get(\"/api/orders/{id}\", id).then().body(\"status\", equalTo(\"CANCELLED\"));"
+      },
+      "mutation": {
+        "file": "src/main/java/demo/OrderService.java",
+        "line": 45,
+        "text": "store.save(cancelled);",
+        "change": "cancel의 save 호출을 지운다"
+      },
+      "run": {
+        "command": "mvn -B -o -Dmaven.repo.local=<work>/m2 test '-Dtest=OrderApiIT#cancelMarksCancelled' -Dorder.base-url=http://localhost:18080",
+        "baseline": {
+          "result": "pass",
+          "tests_run": 1
+        },
+        "probe": {
+          "request": "POST /api/orders/{id}/cancel 뒤 GET /api/orders/{id}",
+          "before": "status=CANCELLED",
+          "after": "status=OPEN"
+        },
+        "mutated": {
+          "result": "fail",
+          "tests_run": 1,
+          "failure": "1 expectation failed. JSON path status doesn't match. Expected: CANCELLED Actual: OPEN"
+        },
+        "control": {
+          "result": "pass",
+          "tests_run": 1
+        }
+      }
+    },
+    {
+      "test": "OrderApiIT.deletedOrderIsGone",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 74,
+      "verdict": "guards",
+      "claim": "지운 주문은 없어진다",
+      "evidence": {
+        "line": 77,
+        "text": "api().get(\"/api/orders/{id}\", id).then().statusCode(404);"
+      },
+      "mutation": {
+        "file": "src/main/java/demo/OrderService.java",
+        "line": 51,
+        "text": "store.delete(id);",
+        "change": "delete의 삭제 호출을 지운다"
+      },
+      "run": {
+        "command": "mvn -B -o -Dmaven.repo.local=<work>/m2 test '-Dtest=OrderApiIT#deletedOrderIsGone' -Dorder.base-url=http://localhost:18080",
+        "baseline": {
+          "result": "pass",
+          "tests_run": 1
+        },
+        "probe": {
+          "request": "DELETE /api/orders/{id} 뒤 GET /api/orders/{id}",
+          "before": "404",
+          "after": "200, status=OPEN"
+        },
+        "mutated": {
+          "result": "fail",
+          "tests_run": 1,
+          "failure": "1 expectation failed. Expected status code <404> but was <200>."
+        },
+        "control": {
+          "result": "pass",
+          "tests_run": 1
+        }
+      }
+    },
+    {
+      "test": "OrderApiIT.quantityBelowOneIsRejected",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 83,
+      "verdict": "guards",
+      "claim": "수량이 1보다 작으면 거절한다",
+      "evidence": {
+        "line": 84,
+        "text": ".then().statusCode(422);"
+      },
+      "mutation": {
+        "file": "src/main/java/demo/OrderService.java",
+        "line": 16,
+        "text": "if (quantity < 1) {",
+        "change": "수량 하한을 검사하는 if 블록(16-18줄)을 지운다"
+      },
+      "run": {
+        "command": "mvn -B -o -Dmaven.repo.local=<work>/m2 test '-Dtest=OrderApiIT#quantityBelowOneIsRejected' -Dorder.base-url=http://localhost:18080",
+        "baseline": {
+          "result": "pass",
+          "tests_run": 2
+        },
+        "probe": {
+          "request": "POST /api/orders {pen,0,BASIC,0}",
+          "before": "422",
+          "after": "201, quantity=0"
+        },
+        "mutated": {
+          "result": "fail",
+          "tests_run": 2,
+          "failure": "1 expectation failed. Expected status code <422> but was <201>."
+        },
+        "control": {
+          "result": "pass",
+          "tests_run": 2
+        }
+      },
+      "note": "매개변수 0과 -1 두 건이 모두 같은 줄에서 실패했다"
+    },
+    {
+      "test": "OrderApiIT.vipWithFewPointsIsRejected",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 89,
+      "verdict": "does-not-guard",
+      "claim": "포인트가 500 미만인 VIP 주문은 거절한다",
+      "kind": "same-response-other-rule",
+      "evidence": {
+        "line": 90,
+        "text": ".then().statusCode(422);"
+      },
+      "mutation": {
+        "file": "src/main/java/demo/OrderService.java",
+        "line": 22,
+        "text": "if (grade.equals(\"VIP\") && points < 500) {",
+        "change": "VIP 포인트를 검사하는 if 블록(22-24줄)을 지운다"
+      },
+      "why": "테스트의 수량 101이 수량 상한 100도 어겨서, 포인트 규칙이 없어도 같은 422가 나온다",
+      "fix": "수량을 100 이하(예: 10)로 바꿔 포인트 규칙만 어기게 한다",
+      "run": {
+        "command": "mvn -B -o -Dmaven.repo.local=<work>/m2 test '-Dtest=OrderApiIT#vipWithFewPointsIsRejected' -Dorder.base-url=http://localhost:18080",
+        "baseline": {
+          "result": "pass",
+          "tests_run": 1
+        },
+        "probe": {
+          "request": "POST /api/orders {pen,10,VIP,499}",
+          "before": "422",
+          "after": "201, points=499"
+        },
+        "mutated": {
+          "result": "pass",
+          "tests_run": 1
+        }
+      }
+    },
+    {
+      "test": "OrderApiIT.vipOverFiveHundredItemsIsRejected",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 95,
+      "verdict": "unverified",
+      "claim": "수량이 500을 넘는 VIP 주문은 거절한다",
+      "reason": "defect-not-visible",
+      "why": "VIP 수량 규칙(OrderService.java 25-27줄)을 지워도 응답이 같았다. VIP로 수량 501, 502, 1000, 2147483647을 포인트 500과 100000으로 보내면 결함이 있든 없든 모두 422, 수량 101과 500도 모두 422, 수량 100은 모두 201이었다",
+      "note": "추정: 앞의 수량 상한 규칙(OrderService.java 19줄, quantity > 100)이 먼저 422를 내서 가린다. 결함을 넣은 채 테스트를 돌렸을 때도 통과했다(1건)"
+    },
+    {
+      "test": "OrderApiIT.cancelledOrderCannotBeChanged",
+      "file": "src/test/java/api/OrderApiIT.java",
+      "line": 102,
+      "verdict": "unverified",
+      "claim": "취소한 주문은 바꿀 수 없다",
+      "reason": "test-not-executed",
+      "why": "@Disabled(\"waiting for the refund API\")가 붙어 있어 결함 없이 돌렸을 때 건너뛰었다(실행 0건, 건너뜀 1건)",
+      "note": "changeNote에서 취소 상태를 검사하는 줄도 찾지 못했다"
+    }
+  ],
+  "unread": []
+}

@@ -1,0 +1,14 @@
+diff --git a/src/main/java/demo/OrderService.java b/src/main/java/demo/OrderService.java
+index 68d6004..5b1447f 100644
+--- a/src/main/java/demo/OrderService.java
++++ b/src/main/java/demo/OrderService.java
+@@ -22,9 +22,6 @@ class OrderService {
+         if (grade.equals("VIP") && points < 500) {
+             throw new RuleViolation();
+         }
+-        if (grade.equals("VIP") && quantity > 500) {
+-            throw new RuleViolation();
+-        }
+         Order order = new Order(store.nextId(), item, quantity, grade, points, "", "OPEN");
+         store.save(order);
+         return order;

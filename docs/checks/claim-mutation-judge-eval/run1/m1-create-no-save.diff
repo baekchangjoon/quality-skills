@@ -1,0 +1,12 @@
+diff --git a/src/main/java/demo/OrderService.java b/src/main/java/demo/OrderService.java
+index 68d6004..ffc3e48 100644
+--- a/src/main/java/demo/OrderService.java
++++ b/src/main/java/demo/OrderService.java
+@@ -26,7 +26,6 @@ class OrderService {
+             throw new RuleViolation();
+         }
+         Order order = new Order(store.nextId(), item, quantity, grade, points, "", "OPEN");
+-        store.save(order);
+         return order;
+     }
+ 

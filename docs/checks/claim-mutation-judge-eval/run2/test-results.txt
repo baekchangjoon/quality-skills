@@ -1,0 +1,21 @@
+== test-baseline-changeNoteIsSaved
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== test-baseline-createdOrderGetsAnId
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== test-baseline-deletedOrderIsGone
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== test-control-createdOrderGetsAnId
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== test-control-deletedOrderIsGone
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== test-mutated-changeNoteIsSaved
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== test-mutated-createdOrderGetsAnId
+  Actual: null
+Expected: not null
+[ERROR]   OrderApiIT.createdOrderGetsAnId:50 1 expectation failed.
+[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0
+== test-mutated-deletedOrderIsGone
+Expected status code <404> but was <200>.
+[ERROR]   OrderApiIT.deletedOrderIsGone:77 1 expectation failed.
+[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0

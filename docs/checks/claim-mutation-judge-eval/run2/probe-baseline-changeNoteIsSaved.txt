@@ -1,0 +1,3 @@
+POST {"id":4,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"","status":"OPEN"} [201]
+PUT 4 {"id":4,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"leave at the door","status":"OPEN"} [200]
+GET 4 {"id":4,"item":"pen","quantity":3,"grade":"BASIC","points":0,"note":"leave at the door","status":"OPEN"} [200]

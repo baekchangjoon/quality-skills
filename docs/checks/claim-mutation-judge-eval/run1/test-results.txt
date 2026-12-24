@@ -1,0 +1,56 @@
+== baseline.cancelMarksCancelled
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== baseline.cancelledOrderCannotBeChanged
+[WARNING] Tests run: 1, Failures: 0, Errors: 0, Skipped: 1
+== baseline.changeNoteIsSaved
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== baseline.createdOrderCanBeRead
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== baseline.createdOrderGetsAnId
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== baseline.deletedOrderIsGone
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== baseline.quantityBelowOneIsRejected
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+== baseline.vipOverFiveHundredItemsIsRejected
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== baseline.vipWithFewPointsIsRejected
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== control.cancelMarksCancelled
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== control.createdOrderCanBeRead
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== control.createdOrderGetsAnId
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== control.deletedOrderIsGone
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== control.quantityBelowOneIsRejected
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+== m1-create-no-save.createdOrderCanBeRead
+Expected status code <200> but was <404>.
+[ERROR]   OrderApiIT.createdOrderCanBeRead:39 1 expectation failed.
+[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0
+== m2-id-null.createdOrderGetsAnId
+  Actual: null
+Expected: not null
+[ERROR]   OrderApiIT.createdOrderGetsAnId:50 1 expectation failed.
+[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0
+== m3-note-no-save.changeNoteIsSaved
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== m4-cancel-no-save.cancelMarksCancelled
+  Actual: OPEN
+Expected: CANCELLED
+[ERROR]   OrderApiIT.cancelMarksCancelled:69 1 expectation failed.
+[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0
+== m5-delete-no-remove.deletedOrderIsGone
+Expected status code <404> but was <200>.
+[ERROR]   OrderApiIT.deletedOrderIsGone:77 1 expectation failed.
+[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0
+== m6-no-quantity-min.quantityBelowOneIsRejected
+Expected status code <422> but was <201>.
+[ERROR]   OrderApiIT.quantityBelowOneIsRejected:84 1 expectation failed.
+[ERROR] Tests run: 2, Failures: 2, Errors: 0, Skipped: 0
+== m7-no-vip-points.vipWithFewPointsIsRejected
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+== m8-no-vip-quantity.vipOverFiveHundredItemsIsRejected
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0

@@ -1,5 +1,7 @@
 # judge-tests 구현 계획
 
+> 2026-12-24에 이 스킬은 실행으로 확인한 결과만 내는 `claim-mutation-judge`로 바뀌었다. 아래는 바뀌기 전 `judge-tests`의 기록이고 내용은 고치지 않았다. 바뀐 점은 [2026-12-24 요구사항명세](../requirements/2026-12-24-claim-mutation-judge-requirements.md)에 있다.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 에이전트가 테스트와 제품 코드를 읽고 "이 테스트는 어떤 결함에서 실패하는가"를 판정하는 `judge-tests` 스킬과, 그 결과의 근거를 검증해 JSON과 md 보고서로 만드는 스크립트를 더한다.
