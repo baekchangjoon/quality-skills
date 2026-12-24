@@ -89,7 +89,7 @@ class ChangedTestsTest(unittest.TestCase):
                             "--result", "/tmp/run1.json", "--skill-dir", "SKILLS/x")
         self.assertEqual(code, 0)
         for text in ("SKILLS/x", "- src/test/java/app/OldTest.java", "- src/test/java/app/Support.java",
-                     "/tmp/run1.json", self.root, "PR 제목", "읽기만 한다"):
+                     "/tmp/run1.json", self.root, "PR 제목", "읽기만 한다", "넣어 볼 결함"):
             self.assertIn(text, out)
 
     def test_run_prompt_names_files_results_folder_and_repeat(self):
@@ -97,7 +97,7 @@ class ChangedTestsTest(unittest.TestCase):
                             "--results-dir", "/tmp/results-x", "--repeat", "3", "--skill-dir", "SKILLS/x")
         self.assertEqual(code, 0)
         for text in ("SKILLS/x", "- src/test/java/app/NewTest.java", "- src/test/java/app/Support.java",
-                     "/tmp/results-x", "확인 반복 횟수: 3", "서브에이전트 세션 2개", "PR 제목"):
+                     "/tmp/results-x", "확인 반복 횟수: 3", "서브에이전트 세션 2개", "직접 한다", "PR 제목"):
             self.assertIn(text, out)
         self.assertNotIn("run.json", out)
 
