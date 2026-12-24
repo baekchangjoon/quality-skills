@@ -1,5 +1,7 @@
 # judge-tests 요구사항명세
 
+> 이름 변경: 이 스킬은 이후 `claim-mutation-judge`로 이름이 바뀌었다(`skills/claim-mutation-judge/`). 이 문서는 작성 당시 이름 `judge-tests`를 그대로 쓴다.
+
 > 출처(design spec): docs/superpowers/specs/2026-12-23-judge-tests-design.md
 > 완료 정의(DoD): 커버리지 대상 요구사항이 모두 ≥1개의 통과 수용 테스트를 가짐 (대상 매트릭스 전부 green)
 

@@ -1,5 +1,7 @@
 # judge-tests 스킬 설계
 
+> 이름 변경: 이 스킬은 이후 `claim-mutation-judge`로 이름이 바뀌었다(`skills/claim-mutation-judge/`). 이 문서는 작성 당시 이름 `judge-tests`를 그대로 쓴다.
+
 작성일 2026-12-23. 대상 저장소 `quality-skills`. 작성 시점의 `main`은 `99f8628`이고, 이 설계는 그 위에 스킬을 더한다. 요구사항명세는 `docs/superpowers/requirements/2026-12-23-judge-tests-requirements.md`에 있다.
 
 ## 1. 의도

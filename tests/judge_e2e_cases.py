@@ -1,4 +1,4 @@
-"""Acceptance cases for skills/judge-tests/scripts/judge_report.py.
+"""Acceptance cases for skills/claim-mutation-judge/scripts/judge_report.py.
 
 Every case runs the script out of process against a throwaway copy of
 tests/judge-fixtures/repo and checks its exit code and output. Each docstring
@@ -18,9 +18,9 @@ import tempfile
 import unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPT = os.path.join(REPO_ROOT, "skills", "judge-tests", "scripts", "judge_report.py")
+SCRIPT = os.path.join(REPO_ROOT, "skills", "claim-mutation-judge", "scripts", "judge_report.py")
 FIXTURE = os.path.join(REPO_ROOT, "tests", "judge-fixtures", "repo")
-EXPECTED_MD = os.path.join(REPO_ROOT, "tests", "expected", "judge-tests-report.md")
+EXPECTED_MD = os.path.join(REPO_ROOT, "tests", "expected", "claim-mutation-judge-report.md")
 
 IT = "src/test/java/api/OwnerApiIT.java"
 FORMS = "src/test/java/api/FormsIT.java"
@@ -86,7 +86,7 @@ def entry(verdict, **overrides):
 
 def run(tests, files=None, **top):
     data = {
-        "skill": "judge-tests",
+        "skill": "claim-mutation-judge",
         "mode": "judge",
         "profile": "restassured-blackbox",
         "scope": {"files": [IT] if files is None else files},
@@ -556,7 +556,7 @@ class JudgeReportAcceptance(unittest.TestCase):
         self.assertEqual(data["summary"]["missing"], len(data["missing"]))
         self.assertEqual(data["summary"]["refuted"], len(data["refuted"]))
         self.assertEqual(len(out.strip().splitlines()), 1)
-        self.assertTrue(out.startswith("judge-tests:"))
+        self.assertTrue(out.startswith("claim-mutation-judge:"))
 
     def test_req_015_stdout_json(self):
         """REQ-015 stdout-json"""
@@ -570,7 +570,7 @@ class JudgeReportAcceptance(unittest.TestCase):
         """REQ-015 stdout-markdown"""
         code, out, _ = self.run_report(self.markdown_runs(), "--format", "markdown")
         self.assertEqual(code, 0)
-        self.assertTrue(out.startswith("# judge-tests 보고서"))
+        self.assertTrue(out.startswith("# claim-mutation-judge 보고서"))
 
     # ---- REQ-026 ----------------------------------------------------------
 
