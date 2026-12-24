@@ -49,6 +49,11 @@ jobs:
         with:
           python-version: '3.12'
 
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-semgrep-${{ env.SEMGREP_VERSION }}
+
       - name: Install Semgrep
         run: python -m pip install --disable-pip-version-check "semgrep==${SEMGREP_VERSION}"
 

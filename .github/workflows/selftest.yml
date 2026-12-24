@@ -31,6 +31,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-jinja2
       - name: Install Jinja2
         run: python -m pip install --quiet "jinja2>=3.1.0"
       - name: k6, locust and jmeter load-test generators self-test
@@ -44,6 +48,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-semgrep-1.189.0-pyyaml
       - name: Install Semgrep
         run: python -m pip install --quiet semgrep==1.189.0 pyyaml
       - name: restassured-semgrep self-test
@@ -92,6 +100,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-semgrep-1.189.0
       - name: Install Semgrep
         run: python -m pip install --quiet semgrep==1.189.0
       - name: restassured-index-source and restassured-index-jdeps self-test

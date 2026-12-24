@@ -40,6 +40,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'   # match your project's JDK if it does not build on 21
+          cache: ${{ hashFiles('**/pom.xml') != '' && 'maven' || 'gradle' }}
 
       - name: unslop gate
         run: |
