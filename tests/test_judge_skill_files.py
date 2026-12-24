@@ -67,6 +67,17 @@ class JudgeSkillFilesTest(unittest.TestCase):
                 for defect in entry["defects"]:
                     self.assertIsNone(jr.validate_defect(defect), name)
 
+    def test_confirm_rules_that_the_review_found_missing(self):
+        """Gradle reruns with --rerun-tasks (cleanTest can end FROM-CACHE); the visibility probe comes after the runs."""
+        confirm = read(SKILL, "references", "confirm.md")
+        self.assertIn("--rerun-tasks", confirm)
+        self.assertNotIn("(또는 `cleanTest`)", confirm)
+        self.assertIn("FROM-CACHE", confirm)
+        self.assertIn("--rerun-tasks", read(SKILL, "SKILL.md"))
+        steps = confirm[confirm.index("후보(보고서 JSON의"):confirm.index("| 결과 | `result` |")]
+        self.assertLess(steps.index("그 테스트 하나만 돌린다"), steps.index("요청 하나로 확인한다"))
+        self.assertIn("모두 통과했을 때만", steps)
+
     def test_the_documents_do_not_use_the_removed_vocabulary(self):
         for name in ("SKILL.md", "references/confirm.md", "references/profile-restassured.md", "references/profile-batch.md"):
             text = read(SKILL, name)
