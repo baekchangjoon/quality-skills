@@ -14,6 +14,7 @@
 - 테스트가 말하는 것: 수정하면 저장된다
 - 통과한 결함: `src/main/java/demo/OwnerController.java:15` `matches(` — 전화번호 검사를 지운다
   - 실행: 통과함 (3번 중 3번 통과) · 결함을 넣어 돌림
+  - 바꾼 뒤: `(변경) 전화번호 검사를 지운다`
   - 단언: `src/test/java/api/OwnerApiIT.java:26` `.statusCode(201)`
   - 종류: `existence-only`
   - 이유: 수정 뒤 GET이 상태 코드만 본다

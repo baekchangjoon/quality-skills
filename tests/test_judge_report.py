@@ -48,6 +48,7 @@ def defect(expect="pass", **over):
     if expect == "pass":
         item.update({"kind": "write-not-read-back", "fix": "수정 뒤 GET에서 바꾼 값을 확인한다"})
     item.update(over)
+    item.setdefault("mutated", "(변경) " + item["defect"])
     return item
 
 
@@ -65,9 +66,9 @@ def raw_run(*tests, files=None, **top):
     return run
 
 
-def candidate_id(item=None, product=None):
+def candidate_id(item=None, defect_=None):
     item = item or test_entry()
-    return jr.candidate_id(item, product or (item["defects"][0]["product"]))
+    return jr.candidate_id(item, defect_ or item["defects"][0])
 
 
 def record(result="passed", runs=3, passed=None, **over):
@@ -214,7 +215,7 @@ class ValidateTest(unittest.TestCase):
         self.assertIn("defects", jr.validate_test(test_entry(defects=[])))
 
     def test_bad_defects(self):
-        for change in ({"expect": "maybe"}, {"defect": ""}, {"why": None}, {"product": {"line": 1, "text": "x"}},
+        for change in ({"expect": "maybe"}, {"defect": ""}, {"why": None}, {"mutated": ""}, {"product": {"line": 1, "text": "x"}},
                        {"assertion": {"line": 0, "text": "x"}}):
             self.assertTrue(jr.validate_defect(dict(defect("fail"), **change)), change)
 
@@ -301,7 +302,7 @@ class MergeTest(unittest.TestCase):
 
     def test_same_product_line_from_two_runs_is_one_candidate(self):
         merged = self.merged(raw_run(test_entry(defect("pass"))),
-                             raw_run(test_entry(defect("fail", defect="저장 호출을 건너뛴다"))))
+                             raw_run(test_entry(defect("fail", defect="저장 호출을 건너뛴다", mutated="(변경) save 호출을 지운다"))))
         (test,) = merged.values()
         self.assertEqual(len(test["candidates"]), 1)
         candidate = next(iter(test["candidates"].values()))
@@ -345,7 +346,7 @@ class VerdictTest(unittest.TestCase):
         other = defect("fail", product={"file": CONTROLLER, "line": line_of(CONTROLLER, "owner.setId(ownerId);"),
                                         "text": "owner.setId(ownerId);"})
         item = test_entry(defect("pass"), other)
-        other_id = jr.candidate_id(item, other["product"])
+        other_id = jr.candidate_id(item, other)
         records = [record("failed", passed=0), dict(record("passed"), id=other_id)]
         self.assertEqual(self.verdict(records, item), "does-not-guard")
 
@@ -382,6 +383,57 @@ class VerdictTest(unittest.TestCase):
         item = {"test": "OwnerApiIT.updatePersists", "file": IT, "line": 1, "claim": "x", "reason": "외부 라이브러리 동작"}
         report = self.report([], item)
         self.assertEqual((report["tests"][0]["verdict"], report["tests"][0]["reason"]), ("unverified", "외부 라이브러리 동작"))
+
+
+class ReviewCasesTest(unittest.TestCase):
+    """Cases from the review of the pull request: what must not become a verdict."""
+
+    def report(self, records, *tests):
+        return jr.build_report([raw_run(*tests)], ROOT, [], records)
+
+    def test_two_defects_on_one_line_are_two_candidates_with_their_own_ids(self):
+        first = defect("fail", defect="save 호출을 지운다", mutated="// removed")
+        second = defect("pass", defect="save 전에 city를 비운다", mutated="owner.setCity(null); owners.save(owner);")
+        report = jr.build_report([raw_run(test_entry(first)), raw_run(test_entry(second))], ROOT, [], [])
+        defects = report["tests"][0]["defects"]
+        self.assertEqual(len(defects), 2)
+        self.assertEqual(len({item["id"] for item in defects}), 2)
+        self.assertEqual({item["mutated"] for item in defects}, {"// removed", "owner.setCity(null); owners.save(owner);"})
+
+    def test_the_second_defect_is_run_and_shown(self):
+        first = dict(defect("fail"), mutated="// removed")
+        second = dict(defect("pass", defect="city를 비운다"), mutated="owner.setCity(null); owners.save(owner);")
+        runs = [raw_run(test_entry(first)), raw_run(test_entry(second))]
+        ids = [item["id"] for item in jr.build_report(runs, ROOT, [], [])["tests"][0]["defects"]]
+        records = [dict(record("failed", runs=3, passed=0), id=ids[0]), dict(record("passed"), id=ids[1])]
+        text = jr.render_markdown(jr.build_report(runs, ROOT, [], records))
+        self.assertIn("city를 비운다", text)
+        self.assertIn("owner.setCity(null)", text)
+
+    def test_the_same_line_and_the_same_change_is_one_candidate(self):
+        one = dict(defect("fail"), mutated="// removed")
+        two = dict(defect("pass", defect="호출 삭제"), mutated="//   removed")
+        report = jr.build_report([raw_run(test_entry(one)), raw_run(test_entry(two))], ROOT, [], [])
+        self.assertEqual(len(report["tests"][0]["defects"]), 1)
+
+    def test_a_passed_record_without_a_run_count_is_inconclusive(self):
+        for item in (record("passed", runs=0, passed=0), {"id": candidate_id(), "result": "passed"},
+                     {"id": candidate_id(), "result": "passed", "runs": 3}):
+            report = self.report([item], test_entry(defect("pass")))
+            self.assertEqual(report["tests"][0]["verdict"], "unverified", item)
+
+    def test_a_failed_record_needs_runs_passed_and_the_failing_line(self):
+        for item in ({"id": candidate_id(), "result": "failed"}, {"id": candidate_id(), "result": "failed", "runs": 3, "passed": 0},
+                     {"id": candidate_id(), "result": "failed", "runs": 3}):
+            self.assertEqual(self.report([item])["tests"][0]["verdict"], "unverified", item)
+
+    def test_two_records_for_one_candidate_are_not_used(self):
+        for records in ([record("passed"), record("failed", runs=3, passed=0)],
+                        [record("failed", runs=3, passed=0), record("passed")]):
+            report = self.report(records)
+            self.assertEqual(report["tests"][0]["verdict"], "unverified")
+            self.assertEqual(len(report["dropped"]), 1)
+            self.assertIn("둘 이상", report["dropped"][0]["reason"])
 
 
 class ReportDetailsTest(unittest.TestCase):

@@ -22,11 +22,13 @@ It does the parts that must be the same on every run:
                in scope.files. A path that points outside --root is never opened.
   3. Evidence: the test method must be declared in its file, and the quoted
                assertion and product lines must be in the files (within 2 lines).
-  4. Merge:    defects of the same test on the same product line are one candidate,
-               whichever run named it. Each candidate gets an id, which the
-               confirmations use.
-  5. Records:  a confirmation must name a known candidate, add up (passed runs
-               against runs), and quote a failing line that exists.
+  4. Merge:    defects of the same test with the same product line and the same
+               changed line are one candidate, whichever run named it. Each
+               candidate gets an id, which the confirmations use.
+  5. Records:  a confirmation must name a known candidate, once. A `passed` or
+               `failed` record needs the number of runs and of passed runs, and a
+               `failed` one the failing line. The numbers must add up and the
+               failing line must exist. A record that does not is `inconclusive`.
   6. Missing:  test methods in scope.files that no run mentions are listed.
   7. Output:   merged JSON and a Markdown report.
 
@@ -285,7 +287,7 @@ def validate_defect(defect):
     An unknown kind is rewritten to "other" in place."""
     if not isinstance(defect, dict):
         return "결함 항목이 객체가 아니다"
-    for field in ("defect", "why"):
+    for field in ("defect", "why", "mutated"):
         if not is_text(defect.get(field)):
             return _bad(field)
     if defect.get("expect") not in EXPECTS:
@@ -452,8 +454,18 @@ def _sort_key(item):
     return (item["file"], item.get("line", 0), item["test"])
 
 
-def candidate_id(test, product):
-    return "%s::%s::%s:%s" % (test["file"], method_name(test["test"]), product["file"], product["line"])
+def _short_hash(text):
+    """Six hex digits of a 32-bit FNV-1a hash of the text, to tell two defects on one line apart."""
+    value = 2166136261
+    for byte in normalize(text).encode("utf-8"):
+        value = ((value ^ byte) * 16777619) & 0xFFFFFFFF
+    return "%06x" % (value & 0xFFFFFF)
+
+
+def candidate_id(test, defect):
+    product = defect["product"]
+    return "%s::%s::%s:%s#%s" % (test["file"], method_name(test["test"]), product["file"], product["line"],
+                                 _short_hash(defect["mutated"]))
 
 
 def merge_runs(verified):
@@ -465,11 +477,11 @@ def merge_runs(verified):
             target = merged.setdefault(key, {"test": item["test"], "file": item["file"], "line": item["line"],
                                               "claim": item["claim"], "candidates": {}, "reasons": []})
             for defect in item.get("defects", []):
-                where = (defect["product"]["file"], defect["product"]["line"])
+                where = (defect["product"]["file"], defect["product"]["line"], normalize(defect["mutated"]))
                 candidate = target["candidates"].get(where)
                 if candidate is None:
                     candidate = dict(defect)
-                    candidate["id"] = candidate_id(item, defect["product"])
+                    candidate["id"] = candidate_id(item, defect)
                     candidate["predicted"] = []
                     candidate["notes"] = []
                     target["candidates"][where] = candidate
@@ -517,37 +529,57 @@ def _merge_unread(runs):
 
 
 def apply_confirmations(merged, records, root):
-    """Attach each confirmation record to its candidate. Returns the records that were dropped."""
+    """Attach each confirmation record to its candidate. Returns the records that were dropped.
+
+    A `passed` or `failed` record that does not say how many runs it rests on, whose numbers
+    do not add up, or (for `failed`) that does not name an existing failing line, is
+    `inconclusive`. Two records for one candidate are both set aside."""
     by_id = {}
     for test in merged.values():
         for candidate in test["candidates"].values():
             by_id[candidate["id"]] = (test, candidate)
-    dropped = []
+    dropped, valid = [], []
     for position, record in enumerate(records, 1):
         reason = validate_confirmation(record)
         if reason:
             dropped.append({"run": "확인", "file": "", "test": str(record.get("id", "")) if isinstance(record, dict) else "",
                             "reason": f"확인 기록 {position}: {reason}"})
-            continue
-        if record["id"] not in by_id:
+        elif record["id"] not in by_id:
             dropped.append({"run": "확인", "file": "", "test": record["id"], "reason": "확인 기록: 알 수 없는 id"})
-            continue
+        else:
+            valid.append(record)
+    counts = {}
+    for record in valid:
+        counts[record["id"]] = counts.get(record["id"], 0) + 1
+    for record in valid:
         test, candidate = by_id[record["id"]]
+        if counts[record["id"]] > 1:
+            if "confirmation" not in candidate:
+                dropped.append({"run": "확인", "file": test["file"], "test": record["id"],
+                                "reason": "확인 기록이 둘 이상이다: 모두 inconclusive로 본다"})
+                candidate["confirmation"] = {"id": record["id"], "result": "inconclusive",
+                                             "note": "같은 후보의 기록이 둘 이상이라 판정에 쓰지 않았다"}
+            continue
         record = json.loads(json.dumps(record))
         notes = []
         runs, passed = record.get("runs"), record.get("passed")
-        if runs is not None and passed is not None and passed > runs:
-            record["result"], notes = "inconclusive", ["기록이 서로 맞지 않는다: passed가 runs보다 크다"]
-        elif record["result"] == "passed" and runs is not None and passed is not None and passed != runs:
-            record["result"], notes = "inconclusive", ["기록이 서로 맞지 않는다: 일부 실행이 실패했는데 passed로 적혀 있다"]
-        elif record["result"] == "failed" and runs is not None and passed is not None and passed >= runs:
-            record["result"], notes = "inconclusive", ["기록이 서로 맞지 않는다: 모든 실행이 통과했는데 failed로 적혀 있다"]
-        elif record["result"] == "failed" and "failed_at" in record:
-            found, _ = _locate(root, record["failed_at"], test["file"])
-            if found is None:
-                record["result"], notes = "inconclusive", ["failed_at이 그 줄에 없다"]
+        if record["result"] in ("passed", "failed"):
+            if runs is None or runs < 1 or passed is None:
+                notes.append("돌린 횟수(runs 1 이상)와 통과한 횟수(passed)가 없다")
+            elif passed > runs:
+                notes.append("기록이 서로 맞지 않는다: passed가 runs보다 크다")
+            elif record["result"] == "passed" and passed != runs:
+                notes.append("기록이 서로 맞지 않는다: 일부 실행이 실패했는데 passed로 적혀 있다")
+            elif record["result"] == "failed" and passed >= runs:
+                notes.append("기록이 서로 맞지 않는다: 모든 실행이 통과했는데 failed로 적혀 있다")
+            elif record["result"] == "failed":
+                if "failed_at" not in record:
+                    notes.append("failed_at이 없다")
+                elif _locate(root, record["failed_at"], test["file"])[0] is None:
+                    notes.append("failed_at이 그 줄에 없다")
         if notes:
-            record["note"] = normalize((record.get("note", "") + " [" + "; ".join(notes) + "]"))
+            record["result"] = "inconclusive"
+            record["note"] = normalize(record.get("note", "") + " [" + "; ".join(notes) + "]")
         candidate["confirmation"] = record
     return dropped
 
@@ -712,6 +744,7 @@ def render_markdown(report):
                 lines += [
                     f"- 통과한 결함: `{product['file']}:{product['line']}` {_code(product['text'])} — {normalize(candidate['defect'])}",
                     f"  - 실행: {_run_text(record)}" + (f" · {normalize(record['note'])}" if record.get("note") else ""),
+                    f"  - 바꾼 뒤: {_code(candidate['mutated'])}",
                     f"  - 단언: `{assertion.get('file', item['file'])}:{assertion['line']}` {_code(assertion['text'])}",
                 ]
                 if candidate["expect"] == "pass" or any(entry["expect"] == "pass" for entry in candidate["predicted"]):
@@ -723,7 +756,7 @@ def render_markdown(report):
                     lines += [f"  - {_surprise(candidate)}"]
             for candidate in item["defects"]:
                 record = candidate.get("confirmation")
-                if record and record["result"] != "passed":
+                if not record or record["result"] != "passed":
                     product = candidate["product"]
                     lines += [f"- 함께 시도한 결함: `{product['file']}:{product['line']}` {_code(product['text'])} "
                               f"— {normalize(candidate['defect'])} ({_run_text(record)})"]
@@ -734,12 +767,14 @@ def render_markdown(report):
         rows = []
         for item in by_verdict["guards"]:
             tried = [c for c in item["defects"] if c.get("confirmation", {}).get("result") == "failed"]
+            rest = [c for c in item["defects"] if c not in tried]
             rows.append([
                 item["test"], _where(item),
                 " / ".join(normalize(c["defect"]) for c in tried),
                 " / ".join(_code(c["confirmation"]["failed_at"]["text"]) if c["confirmation"].get("failed_at") else "-" for c in tried),
                 " / ".join(_run_text(c["confirmation"]) for c in tried),
-                " ".join(filter(None, [_surprise(c) for c in tried] + [n for c in tried for n in c["notes"]])),
+                " ".join(filter(None, [_surprise(c) for c in tried] + [n for c in tried for n in c["notes"]]
+                                 + (["다른 후보 %d개는 확인하지 못했다" % len(rest)] if rest else []))),
             ])
         lines += _table(["테스트", "위치", "시도한 결함", "실패한 단언", "실행", "비고"], rows)
 
