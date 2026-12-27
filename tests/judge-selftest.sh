@@ -6,4 +6,9 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-JUDGE_UPDATE_EXPECTED="${1:-}" python3 tests/judge_e2e_cases.py -v
+export JUDGE_UPDATE_EXPECTED="${1:-}"
+if [ -n "${JUNIT_XML:-}" ]; then
+  python3 tests/unittest_junit.py "$JUNIT_XML" tests/judge_e2e_cases.py -v
+else
+  python3 tests/judge_e2e_cases.py -v
+fi
