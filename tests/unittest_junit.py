@@ -106,7 +106,10 @@ def main():
 
     program = unittest.main(module=module, argv=["unittest", *args], testRunner=Runner, exit=False)
     write_xml(out, results)
-    sys.exit(not program.result.wasSuccessful())
+    result = program.result
+    if not result.wasSuccessful():
+        sys.exit(1)
+    sys.exit(5 if not result.testsRun and not result.skipped else 0)  # 5: no tests ran, as in unittest since Python 3.12
 
 
 if __name__ == "__main__":
