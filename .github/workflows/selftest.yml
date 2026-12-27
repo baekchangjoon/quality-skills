@@ -16,8 +16,18 @@ jobs:
         run: bash tests/selftest.sh
       - name: Judge report self-test
         run: bash tests/judge-selftest.sh
+        env:
+          JUNIT_XML: build/junit/judge.xml
       - name: Python unit tests
-        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+        run: python3 tests/unittest_junit.py build/junit/unit.xml discover -s tests -p 'test_*.py' -v
+      - name: Upload test results (JUnit XML)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-unit
+          path: build/junit/*.xml
+          if-no-files-found: warn
+          retention-days: 90
       - name: Scripts parse
         run: |
           for f in skills/*/scripts/*.sh tests/*.sh; do bash -n "$f"; done
@@ -39,6 +49,16 @@ jobs:
         run: python -m pip install --quiet "jinja2>=3.1.0"
       - name: k6, locust and jmeter load-test generators self-test
         run: bash tests/loadtest-selftest.sh
+        env:
+          JUNIT_XML: build/junit/loadtest.xml
+      - name: Upload test results (JUnit XML)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-unit-loadtest
+          path: build/junit/*.xml
+          if-no-files-found: warn
+          retention-days: 90
 
   semgrep:
     runs-on: ubuntu-latest
