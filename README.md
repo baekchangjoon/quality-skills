@@ -13,6 +13,7 @@ Agent Skills ([agentskills.io](https://agentskills.io) format) for software qual
 | [business-rule-coverage](skills/business-rule-coverage/SKILL.md) | Business-rule coverage for Java/Spring services: extracts rules (guarded throws, error responses, Bean Validation constraints), maps each to the error response the client sees, and counts rules that some test fired (pjacoco per-test coverage) and asserted in a way that tells the rule apart. Static mode without coverage |
 | [response-assertion-coverage](skills/response-assertion-coverage/SKILL.md) | Counts response fields the tests check by value (not just presence) and entity fields write endpoints change that a test reads back afterwards. Static: reads code, never calls the server |
 | [claim-mutation-judge](skills/claim-mutation-judge/SKILL.md) | Has the agent read each test and the product code it calls, and say which defect the test would fail on. Finds tests that pass but guard nothing, which shape-based rules cannot see. Advisory; a script checks the quoted lines and writes a JSON and Markdown report |
+| [extract-factors](skills/extract-factors/SKILL.md) | Has the agent read the tests backwards: which inputs they vary, which values the service code allows and no test tries. Sends the promising ones once to a throwaway instance and returns input candidates (worth adding, suspected defect, rule to confirm, ...). Finds inputs the code forgot to validate. Advisory; writes no tests |
 | [k6-load-test](skills/k6-load-test/SKILL.md) | Generates a k6 load test script (`.js`) and a ZIP package for Distributed Load Testing on AWS from a config: load stages, p95 and error-rate thresholds, authentication, an ordered list of API calls, CSV loading, teardown |
 | [locust-load-test](skills/locust-load-test/SKILL.md) | Generates a `locustfile.py` and ZIP package: the API calls as a `SequentialTaskSet`, authentication, wait time, CSV loading, teardown. User count, spawn rate and run time are set outside the file |
 | [jmeter-load-test](skills/jmeter-load-test/SKILL.md) | Generates an Apache JMeter `.jmx` test plan and ZIP package: setUp (login), main and tearDown thread groups, threads, ramp-up and duration, status assertions, CSV data set. No response-time threshold |
@@ -176,6 +177,19 @@ The last line of `changed_tests.py` on stderr shows the base and head commits it
 
 Limits: the script checks that the quoted lines exist and that the records add up, not that a run took place or that the reasoning behind a pick is right. One injected defect per test, so a `guards` can still pass under another defect. Without a run there is no verdict. A test that depends on timing, order or random values can pass once and fail the next time, so raise `--repeat` (default 3) for those. Cost grows with the number of defects, because each one needs a build and a service start, and with the number of tests, because each one needs the handler code read twice.
 
+## Missing inputs (extract-factors)
+
+The tools above look at tests and rules that exist. `extract-factors` looks for inputs nobody tried. The agent lists, per endpoint, the factors the tests vary (fields, headers, database state, stubbed responses, relations such as "is this id already taken") and the values they use, compares them with what the code and schema allow, and sends the promising missing inputs to an instance of the service it started itself.
+
+To use it, copy `skills/extract-factors` into your agent's skills folder (see Install) and ask the agent, for example "find the inputs the tests under `src/test/java/api` never try with extract-factors and put the results in `/tmp/ef-out`". It writes `factors.md` there and leaves the repository unchanged. If some failures look the same in the response, it also writes `error-code-report.md` for the team that owns the service. It sends neither.
+
+Run `business-rule-coverage` first when you can: it lists rules without a test in seconds, without a model. `extract-factors` is for what has no rule in the code yet.
+
+What is known about it, from one experiment on 9 sample Spring services (one run per service and configuration):
+
+- Of 27 suspected defects checked by reading the code, 15 were defects, 11 needed a decision on the rule and 1 looked intended. 12 of the 15 came from the extraction. Examples: a create request that overwrites an existing row, two external accounts merged because the database ignores case, a password that may be left out.
+- Whether adding it raises the share of injected defects the suite catches could not be decided: too few services gave a difference. It does not find features that have no test at all.
+
 ## Load test scripts (k6-load-test, locust-load-test, jmeter-load-test)
 
 Each skill asks for the test's settings, writes them to a config file and runs a Python generator that fills a Jinja2 template. The output is one script and a ZIP package to upload to [Distributed Load Testing on AWS](https://aws.amazon.com/solutions/implementations/distributed-load-testing-on-aws/). Run from the skill folder:
@@ -219,6 +233,7 @@ tests/openapi-selftest.sh contract filter against a stub server (good, bad, no s
 tests/index-selftest.sh   both restassured-index tools on tests/index-sample, then the Semgrep gate with each index
 tests/judge-selftest.sh   judge_report.py run out of process on a fixture repo (cases in tests/judge_e2e_cases.py)
 tests/test_judge_report.py, tests/test_changed_tests.py, tests/test_judge_skill_files.py  unit tests for judge_report.py, changed_tests.py and the claim-mutation-judge skill folder
+tests/test_extract_factors_skill_files.py  checks the extract-factors skill folder (front matter, links, verdicts)
 tests/make-fixture-repo.sh builds the throwaway git repo (base branch + PR branch) the gate tests use
 tests/fixtures/           base and PR versions of sample test files
 tests/openapi-sample/     sample spec, stub server and Maven test project for the contract filter
