@@ -181,13 +181,13 @@ Limits: the script checks that the quoted lines exist and that the records add u
 
 The tools above look at tests and rules that exist. `extract-factors` looks for inputs nobody tried. The agent lists, per endpoint, the factors the tests vary (fields, headers, database state, stubbed responses, relations such as "is this id already taken") and the values they use, compares them with what the code and schema allow, and sends the promising missing inputs to an instance of the service it started itself.
 
-To use it, copy `skills/extract-factors` into your agent's skills folder (see Install) and ask the agent, for example "find the inputs the tests under `src/test/java/api` never try with extract-factors and put the results in `/tmp/ef-out`". It writes `factors.md` there and leaves the repository unchanged. If some failures look the same in the response, it also writes `error-code-report.md` for the team that owns the service. It sends neither.
+To use it, copy `skills/extract-factors` into your agent's skills folder (see Install) and ask the agent, for example "find the inputs the tests under `src/test/java/api` never try with extract-factors and put the results in `/tmp/ef-out`". It writes `factors.md` there and leaves the repository unchanged. If some failures look the same in the response, it also writes `error-code-report.md` for the team that owns the service. It sends neither. Trying the candidates builds and runs the code of the repository, so use it on code you trust, not on pull requests from forks.
 
 Run `business-rule-coverage` first when you can: it lists rules without a test in seconds, without a model. `extract-factors` is for what has no rule in the code yet.
 
 What is known about it, from one experiment on 9 sample Spring services (one run per service and configuration):
 
-- Of 27 suspected defects checked by reading the code, 15 were defects, 11 needed a decision on the rule and 1 looked intended. 12 of the 15 came from the extraction. Examples: a create request that overwrites an existing row, two external accounts merged because the database ignores case, a password that may be left out.
+- 27 suspected defects appeared only in runs that used the extraction. Checked by reading the code, 15 were defects, 11 needed a decision on the rule and 1 looked intended. 12 of the 15 first appeared in or after the extraction step. Examples: a create request that overwrites an existing row, two external accounts merged when the database ignores case, a password that may be left out.
 - Whether adding it raises the share of injected defects the suite catches could not be decided: too few services gave a difference. It does not find features that have no test at all.
 
 ## Load test scripts (k6-load-test, locust-load-test, jmeter-load-test)
