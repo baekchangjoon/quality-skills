@@ -53,7 +53,8 @@ class ExtractFactorsSkillFilesTest(unittest.TestCase):
         sending = text[text.index("## 보내 보기"):text.index("## 판정")]
         for rule in ("하나라도 공유 환경이나 운영 환경이면 보내지 않고", "처음부터 저장소 밖의 사본에서", "git status --porcelain --ignored",
                      "내가 띄운 것인지 확인한다", "`pkill -f java` 금지", "명령을 나눠 돌릴 때는 걸지 않고", "그 후보만 쓰는 데이터를 새로 만들어",
-                     "믿을 수 있는 코드에서만"):
+                     "믿을 수 있는 코드에서만", "후보보다 먼저 정상 요청을 보낸다",
+                     "바꾼 DB로 판정하지 않고"):
             self.assertIn(rule, sending)
         self.assertIn("보내 보지 않음(코드로 판단)", text)
 

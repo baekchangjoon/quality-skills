@@ -189,6 +189,7 @@ What is known about it, from one experiment on 9 sample Spring services (one run
 
 - 27 suspected defects appeared only in runs that used the extraction. Checked by reading the code, 15 were defects, 11 needed a decision on the rule and 1 looked intended. 12 of the 15 first appeared in or after the extraction step. Examples: a create request that overwrites an existing row, two external accounts merged when the database ignores case, a password that may be left out.
 - Whether adding it raises the share of injected defects the suite catches could not be decided: too few services gave a difference. It does not find features that have no test at all.
+- One trial on a public sample that was not in the experiment: 8 suspected defects, all 8 matched by the code. For example, two posts with the same title can both be created, and every later read of that title fails with 500. One service only.
 
 ## Load test scripts (k6-load-test, locust-load-test, jmeter-load-test)
 
