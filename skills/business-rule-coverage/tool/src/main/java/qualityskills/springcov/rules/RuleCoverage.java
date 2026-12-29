@@ -16,12 +16,13 @@ import java.util.*;
  */
 public final class RuleCoverage {
 
-    static final String VERSION = "1.0.0";
+    static final String VERSION = "1.1.0";
     static final String USAGE = """
             usage: rule-coverage [--root DIR] [--main DIR]... [--tests DIR]...
                                  [--exec-dir DIR [--classes DIR]...] [--xml-dir DIR] [--lines-json FILE]
                                  [--prefix-map /from=/to]... [--include-out-of-scope] [--min-ratio 0.0-1.0]
-                                 [--out DIR] [--quiet]
+                                 [--graph-facts FILE] [--out DIR] [--quiet]
+                   rule-coverage graph-report --facts FILE --jqa-report FILE --out DIR [--quiet]
               --main        main source roots (default: every src/main/java under --root)
               --tests       test source roots or repositories (default: src/test/java, src/integrationTest/java,
                             src/it/java under --root)
@@ -30,6 +31,8 @@ public final class RuleCoverage {
               --xml-dir     one JaCoCo XML report per test, named <testId>.xml
               --lines-json  {"<testId>": {"pkg/File.java": [lines]}}
               --prefix-map  rewrite a path prefix the tests call before matching endpoints (gateway routes)
+              --graph-facts write rules, tests and assertions for the jQAssistant graph (scripts/rule-graph.sh does this)
+              graph-report  turn jQAssistant's result into domain-report.md and rule-graph.json (same script)
               --min-ratio   exit 1 when satisfied / in-scope rules is below this
             Without per-test coverage the tool runs in static mode: a rule counts when a test that calls its
             endpoint asserts what tells the rule apart; whether the rule fired is not checked.""";
@@ -45,12 +48,14 @@ public final class RuleCoverage {
     boolean includeOutOfScope;
     Double minRatio;
     Path out = Paths.get("rule-coverage");
+    Path graphFacts;
     boolean quiet;
 
     public static void main(String[] args) throws Exception {
         RuleCoverage rc = new RuleCoverage();
         int code;
         try {
+            if (args.length > 0 && args[0].equals("graph-report")) System.exit(GraphReport.run(args));
             rc.parse(args);
             code = rc.run();
         } catch (IllegalArgumentException e) {
@@ -86,6 +91,7 @@ public final class RuleCoverage {
                         throw new IllegalArgumentException("--min-ratio needs a number");
                     }
                 }
+                case "--graph-facts" -> graphFacts = Paths.get(val(a, ++i, k));
                 case "--out" -> out = Paths.get(val(a, ++i, k));
                 case "--quiet" -> quiet = true;
                 case "--version" -> {
@@ -125,6 +131,11 @@ public final class RuleCoverage {
         root = root.toAbsolutePath().normalize();
         List<Path> mains = mainDirs.isEmpty() ? Sources.findDirs(root, "src/main/java") : mainDirs;
         if (mains.isEmpty()) throw new IllegalArgumentException("no main sources (src/main/java) under " + root);
+        List<Path> graphClasses = classDirs.isEmpty() && graphFacts != null ? Coverage.defaultClassDirs(root) : classDirs;
+        if (graphFacts != null && graphClasses.isEmpty()) {
+            throw new IllegalArgumentException("--graph-facts needs compiled main classes: build the project first"
+                    + " (mvn compile, ./gradlew classes) or name them with --classes");
+        }
         Sources main = Sources.load(root, mains);
         Sources tests = Sources.load(root, testRoots(root, testDirs));
         SpringProps props = SpringProps.load(root);
@@ -179,6 +190,9 @@ public final class RuleCoverage {
         writeJson(rules, tm, eps, cov, ex, matchedCalls, unmatchedCalls, unmatched, unknownTestIds, main, tests, props, coverageMode);
         String md = markdown(rules, tm, eps, cov, coverageMode, matchedCalls, unmatchedCalls, unmatched, unknownTestIds, main, tests);
         Files.writeString(out.resolve("report.md"), md, StandardCharsets.UTF_8);
+        if (graphFacts != null) {
+            GraphFacts.write(graphFacts, root, graphClasses, coverageMode, includeOutOfScope, rules, eps, tm, callEps, id -> resolveTest(id, byNorm, bySimple));
+        }
 
         long inScope = rules.stream().filter(r -> includeOutOfScope || r.inScope).count();
         long sat = rules.stream().filter(r -> (includeOutOfScope || r.inScope) && r.verdict.startsWith("satisfied")).count();
@@ -291,22 +305,31 @@ public final class RuleCoverage {
         return out;
     }
 
+    /** Records every assertion on the rule's status as evidence; true when there is one. */
     static boolean statusOk(TestModel.TestCase tc, List<Integer> calls, Rule r) {
+        boolean found = false;
         for (TestModel.Assertion a : tc.assertions) {
             if (!a.kind.equals("status") || a.looseStatus || a.status == null || !calls.contains(a.call)) continue;
-            if (r.status == null ? a.status >= 400 || r.statusSource != null && r.statusSource.contains("handler") : a.status.equals(r.status)) return true;
+            if (r.status == null ? a.status >= 400 || r.statusSource != null && r.statusSource.contains("handler") : a.status.equals(r.status)) {
+                r.evidence.add(new Rule.Evidence(tc, a, Rule.Evidence.STATUS));
+                found = true;
+            }
         }
-        return false;
+        return found;
     }
 
+    /** Records every assertion on a message or code the rule's response shows as evidence; true when there is one. */
     static boolean tokenOk(TestModel.TestCase tc, List<Integer> calls, Rule r) {
         if (r.visibleTokens.isEmpty()) return false;
+        boolean found = false;
         for (TestModel.Assertion a : tc.assertions) {
             if (a.kind.equals("status") || !calls.contains(a.call)) continue;
             if (!a.strength.atLeast(TestModel.Strength.LOOSE)) continue;
-            for (String t : a.tokens) for (String rt : r.visibleTokens) if (tokenMatch(t, rt)) return true;
+            if (a.tokens.stream().noneMatch(t -> r.visibleTokens.stream().anyMatch(rt -> tokenMatch(t, rt)))) continue;
+            r.evidence.add(new Rule.Evidence(tc, a, Rule.Evidence.TOKEN));
+            found = true;
         }
-        return false;
+        return found;
     }
 
     static boolean tokenMatch(String asserted, String rule) {
@@ -355,6 +378,7 @@ public final class RuleCoverage {
             m.put("fired_by", r.firedBy);
             m.put("status_asserted_by", r.statusAssertedBy);
             m.put("distinguished_by", r.distinguishedBy);
+            m.put("evidence", r.evidence.stream().map(RuleCoverage::evidenceJson).toList());
             if (!r.notes.isEmpty()) m.put("notes", r.notes);
             rl.add(m);
         }
@@ -372,6 +396,15 @@ public final class RuleCoverage {
         j.put("profile_files_not_applied", props.profileFiles);
         ObjectMapper om = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
         om.writeValue(out.resolve("rules.json").toFile(), j);
+    }
+
+    static Map<String, Object> evidenceJson(Rule.Evidence e) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("test", e.test().id);
+        m.put("at", e.assertion().file + ":" + e.assertion().line);
+        m.put("shows", e.shows());
+        m.put("asserts", GraphFacts.what(e.assertion()));
+        return m;
     }
 
     static List<String> concat(List<String> a, List<String> b) {

@@ -135,8 +135,42 @@ public final class RuleExtractor {
                 && c.findAll(IfStmt.class).stream().anyMatch(i -> Sources.line(i) < Sources.line(at))) {
             r.condition = "(reached when the earlier ifs did not return)";
         }
+        guardLines(at, c, r.guardLines);
         r.category = category(at, c, t);
         return r;
+    }
+
+    /**
+     * Lines a rule's decision is made on: the condition that guards it and the initializers of the local variables
+     * that condition reads. The graph step looks up what the bytecode reads on these lines.
+     */
+    static void guardLines(Node at, CallableDeclaration<?> c, Set<Integer> out) {
+        List<Node> guards = new ArrayList<>();
+        Node prev = null;
+        for (Node n = at; n != null && !(n instanceof CallableDeclaration) && guards.isEmpty(); n = n.getParentNode().orElse(null)) {
+            if (n instanceof IfStmt is && prev != null && prev != is.getCondition()) guards.add(is.getCondition());
+            else if (n instanceof ConditionalExpr ce && prev != null && prev != ce.getCondition()) guards.add(ce.getCondition());
+            else if (n instanceof MethodCallExpr mc && ERROR_SINK_CALLS.contains(mc.getNameAsString()) && mc.getScope().isPresent()
+                    && prev != mc.getScope().get()) guards.add(mc.getScope().get());
+            prev = n;
+        }
+        if (guards.isEmpty() && c != null) {
+            for (IfStmt is : c.findAll(IfStmt.class)) if (Sources.line(is) < Sources.line(at)) guards.add(is.getCondition());
+        }
+        if (guards.isEmpty()) guards.add(at);
+        for (Node g : guards) {
+            addLines(g, out);
+            if (c == null) continue;
+            Set<String> names = new HashSet<>();
+            for (NameExpr ne : g.findAll(NameExpr.class)) names.add(ne.getNameAsString());
+            for (VariableDeclarator v : c.findAll(VariableDeclarator.class)) {
+                if (names.contains(v.getNameAsString()) && Sources.line(v) <= Sources.line(at)) v.getInitializer().ifPresent(i -> addLines(i, out));
+            }
+        }
+    }
+
+    private static void addLines(Node n, Set<Integer> out) {
+        for (int l = Sources.line(n); l <= Sources.endLine(n); l++) out.add(l);
     }
 
     String category(Node at, CallableDeclaration<?> c, TypeDeclaration<?> t) {
@@ -768,6 +802,8 @@ public final class RuleExtractor {
         TypeDeclaration<?> t = a.findAncestor(TypeDeclaration.class).orElse(null);
         r.method = (t == null ? "?" : Sources.binaryName(t)) + "." + field;
         r.field = field;
+        r.member = a.getParentNode().map(p -> p instanceof Parameter q ? q.getNameAsString()
+                : p instanceof FieldDeclaration fd ? fd.getVariable(0).getNameAsString() : null).orElse(null);
         r.condition = "@" + an + (a instanceof NormalAnnotationExpr || a instanceof SingleMemberAnnotationExpr ? a.toString().substring(a.toString().indexOf('(')) : "");
         Expression msg = Sources.attr(a, "message");
         String m = msg == null ? null : main.constant(msg, a);
@@ -1126,7 +1162,7 @@ public final class RuleExtractor {
                 r.distinguishable = r.visibleTokens.isEmpty() ? "unknown" : "token";
                 continue;
             }
-            Set<Rule> peers = Collections.newSetFromMap(new IdentityHashMap<>());
+            Set<Rule> peers = new LinkedHashSet<>(); // in source order, so the report is the same on every run
             for (Endpoints.Endpoint e : r.endpoints) peers.addAll(byEndpoint.getOrDefault(e, List.of()));
             peers.remove(r);
             boolean statusUnique = r.status != null;

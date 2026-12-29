@@ -48,6 +48,7 @@ public final class Coverage {
         ObjectMapper om = new ObjectMapper();
         for (Path exec : execs) {
             String name = exec.getFileName().toString().replaceAll("\\.exec$", "");
+            if (name.equals("aggregate") && execs.size() > 1) continue; // pjacoco's sum over all tests, not a test
             String testId = name;
             Path sidecar = exec.resolveSibling(name + ".json");
             if (Files.exists(sidecar)) {
