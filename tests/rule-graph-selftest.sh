@@ -85,7 +85,10 @@ for module in one two; do
   cp -r "$sample/src" "$work/modules/$module/"
   cp -r "$classes" "$work/modules/$module/target/"
 done
+mkdir -p "$work/modules/.claude/skills/tool/target"          # an installed skill with a built tool must not be scanned
+cp -r "$classes" "$work/modules/.claude/skills/tool/target/"
 bash "$scripts/rule-graph.sh" --root "$work/modules" --out "$work/two" --quiet
+grep -q '\.claude' "$work/two/graph/.jqassistant.yml" && fail "hidden folders are not scanned" || ok "hidden folders are not scanned"
 python3 - "$work/two/rule-graph.json" <<'PY' && ok "each module keeps its own areas" || fail "each module keeps its own areas"
 import json, sys
 areas = [(a["area"], a["rules"]) for a in json.load(open(sys.argv[1]))["areas"] if a["rules"]]

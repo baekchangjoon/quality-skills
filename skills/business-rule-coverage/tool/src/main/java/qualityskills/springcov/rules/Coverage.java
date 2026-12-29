@@ -233,6 +233,7 @@ public final class Coverage {
         try (Stream<Path> w = Files.walk(root, 8)) {
             w.filter(Files::isDirectory).forEach(p -> {
                 String s = p.toString().replace(File.separatorChar, '/');
+                if (("/" + root.relativize(p).toString().replace(File.separatorChar, '/')).contains("/.")) return; // .claude/skills/...
                 if (s.endsWith("/build/classes/java/main") || s.endsWith("/target/classes") || s.endsWith("/build/classes/kotlin/main")) out.add(p);
             });
         }
