@@ -1,0 +1,5 @@
+{
+  "sample.stay.StayApiTest#nightsOverLimit": {"sample/stay/booking/BookingService.java": [16, 17]},
+  "sample.stay.StayApiTest#vipNeedsPoints": {"sample/stay/booking/BookingService.java": [16, 19, 21, 22]},
+  "sample.stay.StayApiTest#cancelUnknownBooking": {"sample/stay/booking/BookingService.java": [31, 32, 42, 45]}
+}

@@ -1,0 +1,13 @@
+area Booking rules 7 satisfied 2 empty 4
+area Guest rules 1 satisfied 0 empty 1
+area access rules 1 satisfied 0 empty 1
+area Room rules 0 satisfied 0 empty 0
+BookingService.java:17 Booking (class is named after it) checks=BookingRequest.nights also=Guest throw-line -> status-only
+BookingService.java:20 Booking (class is named after it) checks=BookingRequest.guestId also=Guest call-line -> not-fired
+BookingService.java:22 Booking (class is named after it) checks=BookingRequest.guestId,BookingRequest.tier,Guest.points also=Guest throw-line -> satisfied
+BookingService.java:25 Booking (class is named after it) checks= also=Guest throw-line -> not-fired
+BookingService.java:32 Booking (class is named after it) checks= also= call-line -> satisfied
+BookingService.java:35 Booking (class is named after it) checks=Booking.status also= throw-line -> not-fired
+BookingService.java:43 Booking (class is named after it) checks= also= throw-line -> not-fired
+Contact.java:14:NotBlank Guest (constrains its field) checks=Contact.name also= member -> no-test (static)
+DoorController.java:15 access (no entity found) checks= also= throw-line -> not-fired

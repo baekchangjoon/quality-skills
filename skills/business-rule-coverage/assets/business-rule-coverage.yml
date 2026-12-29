@@ -6,7 +6,8 @@
 #
 # Coverage mode (recommended for a gate): fill in the "Per-test coverage" step so the suite runs with
 # the pjacoco agent attached to the server and writes one <testId>.exec per test into $EXEC_DIR, then
-# set MIN_RATIO. See https://github.com/testseam/pjacoco (Quick start).
+# set MIN_RATIO. With GRAPH: 'true' and the "Compile" step on, the summary shows domain-report.md: the rules
+# grouped by entity on a jQAssistant graph (140 MB download, cached). See https://github.com/testseam/pjacoco (Quick start).
 name: business-rule-coverage
 
 on:
@@ -32,6 +33,7 @@ jobs:
       EXEC_DIR: ''           # e.g. build/pjacoco (empty = static mode)
       CLASSES_DIR: ''        # e.g. build/classes/java/main (default: found under the repo)
       TESTS_DIR: ''          # extra test repository/folder, e.g. api-tests
+      GRAPH: ''              # 'true' = domain report; needs the "Compile" step below
       MIN_RATIO: ''          # e.g. 0.6 to fail below 60% satisfied rules (coverage mode recommended)
     steps:
       - uses: actions/checkout@v4
@@ -50,6 +52,18 @@ jobs:
       #     java -javaagent:pjacoco-agent.jar=destfile=build/pjacoco,port=6310,includes=com.example.* -jar build/libs/app.jar &
       #     ./gradlew blackboxTest -Dpjacoco.control-url=http://127.0.0.1:6310
 
+      # - name: Compile (needed for GRAPH and for EXEC_DIR)
+      #   run: ./gradlew classes        # or: mvn -q -B -ntp compile
+
+      - name: Cache jQAssistant
+        if: env.GRAPH == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/quality-skills
+            ~/.jqassistant/repository
+          key: jqassistant-${{ hashFiles('.claude/skills/business-rule-coverage/scripts/rule-graph.sh') }}
+
       - name: Business-rule coverage
         run: |
           args=(--root . --out "$RUNNER_TEMP/rule-coverage")
@@ -57,11 +71,13 @@ jobs:
           [ -n "$CLASSES_DIR" ] && args+=(--classes "$CLASSES_DIR")
           [ -n "$TESTS_DIR" ] && args+=(--tests "$TESTS_DIR")
           [ -n "$MIN_RATIO" ] && args+=(--min-ratio "$MIN_RATIO")
+          script=rule-coverage.sh; report=report.md
+          if [ "$GRAPH" = true ]; then script=rule-graph.sh; report=domain-report.md; fi
           set +e
-          bash "$SKILL_DIR/scripts/rule-coverage.sh" "${args[@]}"
+          bash "$SKILL_DIR/scripts/$script" "${args[@]}"
           code=$?
           set -e
-          cat "$RUNNER_TEMP/rule-coverage/report.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/rule-coverage/$report" >> "$GITHUB_STEP_SUMMARY"
           exit $code
 
       - name: Keep report
@@ -69,6 +85,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: business-rule-coverage
-          path: ${{ runner.temp }}/rule-coverage
+          path: |
+            ${{ runner.temp }}/rule-coverage
+            !${{ runner.temp }}/rule-coverage/graph/jqassistant
           if-no-files-found: ignore
           retention-days: 14

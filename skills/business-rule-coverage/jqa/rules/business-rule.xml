@@ -1,0 +1,313 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- jQAssistant concepts that lay the extracted business rules over the bytecode graph and group them by domain area.
+     Input: the scanned main classes, and facts.json written by "rule-coverage (graph-facts option)" and read by jQAssistant's
+     JSON scanner. Run by scripts/rule-graph.sh. Model and query examples: references/graph.md -->
+<jqassistant-rules xmlns="http://schema.jqassistant.org/rule/v2.9">
+
+  <group id="business-rule:Default">
+    <includeConcept refId="business-rule:RuleView"/>
+    <includeConcept refId="business-rule:AreaView"/>
+  </group>
+
+  <!-- ================================================================ facts.json -> nodes and relations -->
+
+  <concept id="business-rule:Rule">
+    <description>Every extracted rule becomes a :BusinessRule node with the properties of its record.</description>
+    <cypher><![CDATA[
+      MATCH (:Json:File)-[:CONTAINS]->(root:Json:Object)-[:HAS_KEY]->(:Json:Key {name: 'businessRuleFacts'})
+      MATCH (root)-[:HAS_KEY]->(:Json:Key {name: 'rules'})-[:HAS_VALUE]->(:Json:Array)-[:CONTAINS_VALUE]->(record)
+      CREATE (n:BusinessRule)
+      WITH record, n
+      MATCH (record)-[:HAS_KEY]->(k:Json:Key)-[:HAS_VALUE]->(v:Json:Scalar)
+      SET n[k.name] = v.value
+      RETURN count(DISTINCT n) AS Rules
+    ]]></cypher>
+  </concept>
+
+  <concept id="business-rule:Endpoint">
+    <description>Every HTTP endpoint becomes an :HttpEndpoint node.</description>
+    <cypher><![CDATA[
+      MATCH (:Json:File)-[:CONTAINS]->(root:Json:Object)-[:HAS_KEY]->(:Json:Key {name: 'businessRuleFacts'})
+      MATCH (root)-[:HAS_KEY]->(:Json:Key {name: 'endpoints'})-[:HAS_VALUE]->(:Json:Array)-[:CONTAINS_VALUE]->(record)
+      CREATE (n:HttpEndpoint)
+      WITH record, n
+      MATCH (record)-[:HAS_KEY]->(k:Json:Key)-[:HAS_VALUE]->(v:Json:Scalar)
+      SET n[k.name] = v.value
+      RETURN count(DISTINCT n) AS Endpoints
+    ]]></cypher>
+  </concept>
+
+  <concept id="business-rule:Test">
+    <description>Every test method that calls an endpoint or fired a rule becomes a :TestMethod node.</description>
+    <cypher><![CDATA[
+      MATCH (:Json:File)-[:CONTAINS]->(root:Json:Object)-[:HAS_KEY]->(:Json:Key {name: 'businessRuleFacts'})
+      MATCH (root)-[:HAS_KEY]->(:Json:Key {name: 'tests'})-[:HAS_VALUE]->(:Json:Array)-[:CONTAINS_VALUE]->(record)
+      CREATE (n:TestMethod)
+      WITH record, n
+      MATCH (record)-[:HAS_KEY]->(k:Json:Key)-[:HAS_VALUE]->(v:Json:Scalar)
+      SET n[k.name] = v.value
+      RETURN count(DISTINCT n) AS Tests
+    ]]></cypher>
+  </concept>
+
+  <concept id="business-rule:Assertion">
+    <description>Every assertion that is evidence for a rule becomes a :TestAssertion node.</description>
+    <cypher><![CDATA[
+      MATCH (:Json:File)-[:CONTAINS]->(root:Json:Object)-[:HAS_KEY]->(:Json:Key {name: 'businessRuleFacts'})
+      MATCH (root)-[:HAS_KEY]->(:Json:Key {name: 'assertions'})-[:HAS_VALUE]->(:Json:Array)-[:CONTAINS_VALUE]->(record)
+      CREATE (n:TestAssertion)
+      WITH record, n
+      MATCH (record)-[:HAS_KEY]->(k:Json:Key)-[:HAS_VALUE]->(v:Json:Scalar)
+      SET n[k.name] = v.value
+      RETURN count(DISTINCT n) AS Assertions
+    ]]></cypher>
+  </concept>
+
+  <concept id="business-rule:Links">
+    <requiresConcept refId="business-rule:Rule"/>
+    <requiresConcept refId="business-rule:Endpoint"/>
+    <requiresConcept refId="business-rule:Test"/>
+    <requiresConcept refId="business-rule:Assertion"/>
+    <description>
+      The links between those records: (rule)-[:REJECTS]->(endpoint), (test)-[:CALLS]->(endpoint), (test)-[:FIRED]->(rule) from
+      per-test coverage, (test)-[:MAY_FIRE]->(rule) when only the call is known, (test)-[:MAKES]->(assertion),
+      (assertion)-[:TELLS_APART|CHECKS_STATUS_OF]->(rule).
+    </description>
+    <cypher><![CDATA[
+      MATCH (:Json:File)-[:CONTAINS]->(root:Json:Object)-[:HAS_KEY]->(:Json:Key {name: 'businessRuleFacts'})
+      MATCH (root)-[:HAS_KEY]->(:Json:Key {name: 'links'})-[:HAS_VALUE]->(:Json:Array)-[:CONTAINS_VALUE]->(record)
+      WITH head([(record)-[:HAS_KEY]->(:Json:Key {name: 'from'})-[:HAS_VALUE]->(v) | v.value]) AS from,
+           head([(record)-[:HAS_KEY]->(:Json:Key {name: 'rel'})-[:HAS_VALUE]->(v) | v.value]) AS rel,
+           head([(record)-[:HAS_KEY]->(:Json:Key {name: 'to'})-[:HAS_VALUE]->(v) | v.value]) AS to
+      MATCH (a:BusinessRule|TestMethod|TestAssertion {key: from})
+      MATCH (b:BusinessRule|HttpEndpoint|TestAssertion {key: to})
+      CREATE (a)-[:$(rel)]->(b)
+      RETURN rel AS Relation, count(*) AS Links
+    ]]></cypher>
+  </concept>
+
+  <!-- ================================================================ onto the bytecode -->
+
+  <concept id="business-rule:Located">
+    <requiresConcept refId="business-rule:Links"/>
+    <description>
+      (rule)-[:LOCATED_IN]->(method or field). Key: class folder + type + line. "join" says how exact the match is:
+      throw-line (a THROWS on the rule's lines), call-line (an INVOKES on them), member (constrained field), method (only the
+      enclosing method matched), none.
+    </description>
+    <cypher><![CDATA[
+      MATCH (r:BusinessRule)
+      OPTIONAL MATCH (:Artifact {fileName: r.artifact})-[:CONTAINS]->(t:Type {fqn: r.type})
+      WITH r, t, toInteger(r.line) AS line, toInteger(r.endLine) AS endLine
+      OPTIONAL MATCH (t)-[:DECLARES]->(m:Method)
+      WHERE (m.name = r.method OR m.name STARTS WITH 'lambda$' + r.method + '$'
+             OR (r.method = '<init>' AND m.name STARTS WITH 'lambda$new$'))
+        AND m.firstLineNumber <= endLine AND m.lastLineNumber >= line
+      WITH r, t, line, endLine, m,
+           EXISTS { MATCH (m)-[x:THROWS]->() WHERE line <= x.lineNumber <= endLine } AS throwsHere,
+           EXISTS { MATCH (m)-[x:INVOKES]->() WHERE line <= x.lineNumber <= endLine } AS callsHere
+      ORDER BY throwsHere DESC, callsHere DESC, m.name STARTS WITH 'lambda$' DESC, m.lastLineNumber - m.firstLineNumber
+      WITH r, t, collect({method: m, throws: throwsHere, calls: callsHere})[0] AS best
+      OPTIONAL MATCH (t)-[:DECLARES]->(f:Field {name: r.member})
+      WITH r, best, coalesce(best.method, f) AS target
+      SET r.join = CASE WHEN target IS NULL THEN 'none' WHEN best.method IS NULL THEN 'member'
+                        WHEN best.throws AND r.kind = 'throw' THEN 'throw-line' WHEN best.calls THEN 'call-line' ELSE 'method' END
+      FOREACH (x IN CASE WHEN target IS NULL THEN [] ELSE [target] END | CREATE (r)-[:LOCATED_IN]->(x))
+      RETURN r.join AS Join, count(r) AS Rules
+    ]]></cypher>
+  </concept>
+
+  <concept id="business-rule:Within">
+    <requiresConcept refId="business-rule:Located"/>
+    <description>
+      (rule)-[:WITHIN]->(method): the source method that holds the rule, and the lambda bodies written inside it (javac moves
+      those to lambda$name$n methods). Overloads are told apart by line.
+    </description>
+    <cypher><![CDATA[
+      MATCH (r:BusinessRule)-[:LOCATED_IN]->(:Method)<-[:DECLARES]-(t:Type)
+      MATCH (t)-[:DECLARES]->(home:Method {name: r.method})
+      WHERE home.firstLineNumber <= toInteger(r.endLine) AND home.lastLineNumber >= toInteger(r.line)
+      MATCH (t)-[:DECLARES]->(m:Method)
+      WHERE m = home OR (m.name STARTS WITH 'lambda$' + r.method + '$'
+                         AND m.firstLineNumber >= home.firstLineNumber AND m.lastLineNumber <= home.lastLineNumber)
+      MERGE (r)-[:WITHIN]->(m)
+      RETURN count(DISTINCT r) AS Rules
+    ]]></cypher>
+  </concept>
+
+  <concept id="business-rule:HandledBy">
+    <requiresConcept refId="business-rule:Endpoint"/>
+    <description>(endpoint)-[:HANDLED_BY]->(controller method).</description>
+    <cypher><![CDATA[
+      MATCH (e:HttpEndpoint)
+      MATCH (:Artifact {fileName: e.artifact})-[:CONTAINS]->(:Type {fqn: e.type})-[:DECLARES]->(m:Method {name: e.method})
+      WHERE toInteger(e.line) <= m.firstLineNumber <= toInteger(e.endLine)
+      MERGE (e)-[:HANDLED_BY]->(m)
+      RETURN count(e) AS Endpoints
+    ]]></cypher>
+  </concept>
+
+  <concept id="business-rule:Checks">
+    <requiresConcept refId="business-rule:Within"/>
+    <description>
+      (rule)-[:CHECKS]->(field): what the rule's condition looks at, read from the bytecode of the condition's lines. A getter,
+      record accessor or small domain method called there counts as the fields it reads. The rule's own class and Spring
+      components are left out: their fields are wiring (a repository, a base URL), not data the rule looks at.
+    </description>
+    <cypher><![CDATA[
+      MATCH (r:BusinessRule)-[:WITHIN]->(m:Method)
+      WHERE r.guardLines IS NOT NULL
+      WITH r, m, [x IN split(r.guardLines, ',') | toInteger(x)] AS guard
+      CALL (r, m, guard) {
+        MATCH (m)-[x:READS]->(f:Field) WHERE x.lineNumber IN guard RETURN f
+        UNION
+        MATCH (m)-[x:INVOKES]->(called:Method)-[:READS]->(f:Field)<-[:DECLARES]-(owner:Type)-[:DECLARES]->(called)
+        WHERE x.lineNumber IN guard RETURN f
+      }
+      WITH DISTINCT r, f
+      WHERE NOT coalesce(f.static, false) AND EXISTS { (:Artifact)-[:CONTAINS]->(:Type)-[:DECLARES]->(f) }
+      MATCH (owner:Type)-[:DECLARES]->(f)
+      WHERE NOT EXISTS { MATCH (r)-[:LOCATED_IN]->()<-[:DECLARES]-(owner) WHERE NOT owner:Record }
+        AND NOT EXISTS { MATCH (owner)-[:ANNOTATED_BY]->()-[:OF_TYPE]->(stereotype:Type)
+                         WHERE stereotype.fqn STARTS WITH 'org.springframework.stereotype.'
+                            OR stereotype.fqn IN ['org.springframework.web.bind.annotation.RestController',
+                                                  'org.springframework.context.annotation.Configuration'] }
+      CREATE (r)-[:CHECKS]->(f)
+      RETURN count(DISTINCT r) AS Rules, count(*) AS Fields
+    ]]></cypher>
+  </concept>
+
+  <!-- ================================================================ domain areas -->
+
+  <concept id="business-rule:Area">
+    <description>A stored entity (JPA, MongoDB, Spring Data relational) is a :DomainArea.</description>
+    <cypher><![CDATA[
+      MATCH (a:Artifact)-[:CONTAINS]->(t:Type)-[:ANNOTATED_BY]->()-[:OF_TYPE]->(annotation:Type)
+      WHERE annotation.fqn IN ['jakarta.persistence.Entity', 'javax.persistence.Entity',
+                               'org.springframework.data.mongodb.core.mapping.Document',
+                               'org.springframework.data.relational.core.mapping.Table',
+                               'org.springframework.data.redis.core.RedisHash']
+      WITH DISTINCT a, t
+      CREATE (d:DomainArea {name: t.name, kind: 'entity', fqn: t.fqn, artifact: a.fileName})-[:IS]->(t)
+      RETURN count(d) AS Areas
+    ]]></cypher>
+  </concept>
+
+  <concept id="business-rule:Touch">
+    <requiresConcept refId="business-rule:Area"/>
+    <description>
+      (method)-[:TOUCHES]->(area): the entity's own methods and constructors, and the methods of a Spring Data repository whose
+      first type argument is the entity.
+    </description>
+    <cypher><![CDATA[
+      MATCH (d:DomainArea)-[:IS]->(entity:Type)
+      CALL (d, entity) {
+        MATCH (entity)-[:DECLARES]->(m:Method) RETURN m
+        UNION
+        MATCH (repository:Type)-[:IMPLEMENTS_GENERIC|EXTENDS_GENERIC]->()-[:HAS_ACTUAL_TYPE_ARGUMENT {index: 0}]->()-[:OF_RAW_TYPE]->(entity)
+        MATCH (repository)-[:DECLARES]->(m:Method) RETURN m
+      }
+      MERGE (m)-[:TOUCHES]->(d)
+      RETURN count(DISTINCT m) AS Methods
+    ]]></cypher>
+  </concept>
+
+  <concept id="business-rule:About">
+    <requiresConcept refId="business-rule:Checks"/>
+    <requiresConcept refId="business-rule:Touch"/>
+    <requiresConcept refId="business-rule:HandledBy"/>
+    <requiresConcept refId="java:VirtualInvokes"/>
+    <description>
+      (rule)-[:ABOUT {weight, why, hits}]->(area): every reason to put a rule in an area. Strongest first:
+      6 constrains a field of the entity or its superclass; 5 the condition reads the entity; 4 the condition calls the
+      entity's repository; 3 the rule's method, 2 what that method calls, 1 the endpoint's handler works with the entity.
+    </description>
+    <cypher><![CDATA[
+      MATCH (r:BusinessRule)
+      CALL (r) {
+        MATCH (r)-[:LOCATED_IN]->(:Field)<-[:DECLARES]-(owner:Type)<-[:EXTENDS*0..5]-(entity:Type)<-[:IS]-(d:DomainArea)
+        WHERE owner = entity
+           OR EXISTS { (r)-[:REJECTS]->()-[:HANDLED_BY]->(:Method)-[:HAS]->(:Parameter)-[:OF_TYPE]->(entity) }
+        RETURN d, 6 AS weight, 'constrains its field' AS why, 1 AS hits
+        UNION ALL
+        MATCH (r)-[:CHECKS]->(f:Field)<-[:DECLARES]-(owner:Type)<-[:IS]-(d:DomainArea)
+        RETURN d, 5 AS weight, 'condition reads it' AS why, count(DISTINCT f) AS hits
+        UNION ALL
+        MATCH (r)-[:WITHIN]->(:Method)-[x:INVOKES]->(called:Method)-[:TOUCHES]->(d:DomainArea)
+        WHERE toString(x.lineNumber) IN split(r.guardLines, ',')
+        RETURN d, 4 AS weight, 'condition calls it' AS why, count(DISTINCT called) AS hits
+        UNION ALL
+        MATCH (r)-[:WITHIN]->(:Method)-[:INVOKES]->(called:Method)-[:TOUCHES]->(d:DomainArea)
+        RETURN d, 3 AS weight, 'same method uses it' AS why, count(DISTINCT called) AS hits
+        UNION ALL
+        MATCH (r)-[:WITHIN]->(:Method)-[:INVOKES|VIRTUAL_INVOKES*2..4]->(called:Method)-[:TOUCHES]->(d:DomainArea)
+        RETURN d, 2 AS weight, 'its method leads to it' AS why, count(DISTINCT called) AS hits
+        UNION ALL
+        MATCH (r)-[:REJECTS]->()-[:HANDLED_BY]->(:Method)-[:INVOKES|VIRTUAL_INVOKES*1..4]->(called:Method)-[:TOUCHES]->(d:DomainArea)
+        RETURN d, 1 AS weight, 'its endpoint leads to it' AS why, count(DISTINCT called) AS hits
+      }
+      CREATE (r)-[:ABOUT {weight: weight, why: why, hits: hits}]->(d)
+      RETURN why AS Why, count(DISTINCT r) AS Rules
+    ]]></cypher>
+  </concept>
+
+  <concept id="business-rule:InArea">
+    <requiresConcept refId="business-rule:About"/>
+    <description>
+      (rule)-[:IN_AREA]->(area): exactly one area per rule, so the area counts add up to the total. A constrained field wins,
+      then an entity the rule's class is named after (PetController, CreatePetRequest: Pet; the longest name when two fit): a
+      booking service that checks the guest's points holds a booking rule. Then the strongest other reason, the entity in the
+      rule's own package, the most hits, the name. Only entities with an ABOUT relation count. A rule with none goes to its package.
+    </description>
+    <cypher><![CDATA[
+      MATCH (r:BusinessRule)
+      OPTIONAL MATCH (r)-[a:ABOUT]->(d:DomainArea)
+      WITH r, a, d, left(r.type, size(r.type) - size(last(split(r.type, '.'))) - 1) AS package,
+           CASE WHEN last(split(last(split(r.type, '.')), '$')) =~ '(.*[a-z0-9])?' + d.name + '(s|es)?([A-Z0-9].*)?' THEN size(d.name) ELSE 0 END AS named
+      ORDER BY a.weight = 6 DESC, named DESC, a.weight DESC, d.fqn STARTS WITH package + '.' DESC, a.hits DESC, d.fqn
+      WITH r, package, collect(d)[0] AS area,
+           collect(CASE WHEN a.weight < 6 AND named > 0 THEN 'class is named after it' ELSE a.why END)[0] AS why
+      CALL (r, package, area, why) {
+        WITH r, area, why WHERE area IS NOT NULL
+        CREATE (r)-[:IN_AREA {why: why}]->(area)
+        RETURN 1 AS done
+        UNION
+        WITH r, package, area WHERE area IS NULL
+        MERGE (p:DomainArea {name: last(split(package, '.')), kind: 'package', fqn: package, artifact: coalesce(r.artifact, '')})
+        CREATE (r)-[:IN_AREA {why: 'no entity found'}]->(p)
+        RETURN 1 AS done
+      }
+      RETURN count(r) AS Rules
+    ]]></cypher>
+  </concept>
+
+  <!-- ================================================================ results the report is made from -->
+
+  <concept id="business-rule:RuleView">
+    <requiresConcept refId="business-rule:InArea"/>
+    <description>One row per rule: its area, what it checks, the tests that fired it and the assertions on it.</description>
+    <cypher><![CDATA[
+      MATCH (r:BusinessRule)-[in:IN_AREA]->(d:DomainArea)
+      RETURN r.key AS Key, r.id AS Rule, r.verdict AS Verdict, d.name AS Area, d.kind AS AreaKind, d.fqn AS AreaType,
+             coalesce(d.artifact, '') AS AreaArtifact, in.why AS Why, r.join AS Join,
+             reduce(s = '', x IN COLLECT { MATCH (r)-[:CHECKS|LOCATED_IN]->(f:Field)<-[:DECLARES]-(o:Type) RETURN DISTINCT last(split(o.name, '$')) + '.' + f.name AS n ORDER BY n } | s + x + ';') AS Checks,
+             reduce(s = '', x IN COLLECT { MATCH (r)-[a:ABOUT]->(o:DomainArea) WHERE o <> d AND a.weight >= 3 RETURN DISTINCT o.name AS n ORDER BY n } | s + x + ';') AS AlsoUses,
+             COUNT { (:TestMethod)-[:FIRED]->(r) } AS Fired,
+             COUNT { (:TestAssertion)-[:TELLS_APART|CHECKS_STATUS_OF]->(r) } AS Assertions
+      ORDER BY Area, Rule
+    ]]></cypher>
+  </concept>
+
+  <concept id="business-rule:AreaView">
+    <requiresConcept refId="business-rule:InArea"/>
+    <description>One row per area: rules, rules a test pins down, and rules no test fires. Entities with no rule are listed too.</description>
+    <cypher><![CDATA[
+      MATCH (d:DomainArea)
+      OPTIONAL MATCH (r:BusinessRule)-[:IN_AREA]->(d)
+      RETURN d.name AS Area, d.fqn AS AreaType, coalesce(d.artifact, '') AS AreaArtifact, count(r) AS Rules,
+             sum(CASE WHEN r.verdict STARTS WITH 'satisfied' THEN 1 ELSE 0 END) AS Satisfied,
+             sum(CASE WHEN r.verdict STARTS WITH 'not-fired' OR r.verdict STARTS WITH 'no-test' THEN 1 ELSE 0 END) AS Empty
+      ORDER BY Rules DESC, Area
+    ]]></cypher>
+  </concept>
+</jqassistant-rules>
