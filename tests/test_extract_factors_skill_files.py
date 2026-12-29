@@ -73,7 +73,7 @@ class ExtractFactorsSkillFilesTest(unittest.TestCase):
     def test_readme_lists_the_skill(self):
         readme = read(REPO_ROOT, "README.md")
         self.assertIn("(skills/extract-factors/SKILL.md)", readme)
-        self.assertIn("## Missing inputs (extract-factors)", readme)
+        self.assertIn("## 빠진 입력 찾기 (extract-factors)", readme)
         self.assertIn("tests/test_extract_factors_skill_files.py", readme)
 
 

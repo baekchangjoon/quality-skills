@@ -8,9 +8,9 @@ metadata:
   language: ko
 ---
 
-# K6 Load Test Script Generator for AWS DLT
+# AWS DLT용 K6 부하 테스트 스크립트 생성기
 
-## Overview
+## 개요
 
 이 스킬은 [AWS Distributed Load Testing on AWS](https://aws.amazon.com/solutions/implementations/distributed-load-testing-on-aws/) 에 업로드하여 사용할 수 있는 **K6 (.js) 성능 테스트 스크립트**를 자동으로 생성합니다.
 
@@ -24,7 +24,7 @@ metadata:
 
 ---
 
-## Prerequisites
+## 준비 사항
 
 ### 시스템 요구사항
 - Python 3.9+
@@ -39,7 +39,7 @@ pip install "jinja2>=3.1.0"         # 생성만 할 때. Taurus 검증은 건너
 
 ---
 
-## AI Agent Instructions
+## AI 에이전트 지침
 
 > **이 섹션은 AI 에이전트가 사용자와 인터랙션하는 방식을 정의합니다.**
 
@@ -231,8 +231,8 @@ bzt output/<test_name>/<test_name>.js \
 | `AUTH_USERNAME` | 인증 사용자명 | `testuser@example.com` |
 | `AUTH_PASSWORD` | 인증 비밀번호 | `securepass` |
 | `API_KEY` | API 키 | `sk-xxxx` |
-| `OAUTH_CLIENT_ID` | OAuth2 Client ID | `my-client-id` |
-| `OAUTH_CLIENT_SECRET` | OAuth2 Client Secret | `my-secret` |
+| `OAUTH_CLIENT_ID` | OAuth2 클라이언트 ID | `my-client-id` |
+| `OAUTH_CLIENT_SECRET` | OAuth2 클라이언트 시크릿 | `my-secret` |
 
 ---
 
