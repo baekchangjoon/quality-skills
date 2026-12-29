@@ -2,7 +2,7 @@
 # (two independent read-only judging sessions, then it runs each surviving defect in a throwaway
 # copy), and the report is posted as a comment and in the job summary. Advisory: this job never
 # fails because of a finding. Copy to .github/workflows/claim-mutation-judge.yml in a repo that
-# has skills/claim-mutation-judge under .claude/skills/ (see the README, Install).
+# has skills/claim-mutation-judge under .claude/skills/ (see the README, section 설치).
 #
 # Before you use it:
 #   1. Set the repository variable JUDGE_AGENT_CMD to a command that reads the request from

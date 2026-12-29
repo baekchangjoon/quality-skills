@@ -25,7 +25,7 @@ reusable-workflows/
 - `semgrep_gate.py` 는 자기 경로 기준 `../rules/restassured.yml` 을 자동으로 읽으므로 별도 코드 수정이 필요 없다.
 - 공용 저장소 자체 CI에서 `semgrep --test` 까지 돌리려면 `skills/restassured-semgrep/rules/restassured.java` 도 `actions/restassured-semgrep/rules/` 에 함께 복사한다.
 
-## 2. Composite Action (`actions/restassured-semgrep/action.yml`)
+## 2. Composite Action: 검사를 묶은 액션 (`actions/restassured-semgrep/action.yml`)
 
 - 모든 `inputs.*` 는 `env:` 로 전달해 셸 인젝션을 방지한다.
 - 주요 입력값:
@@ -37,7 +37,7 @@ reusable-workflows/
   - `all`: `true` 로 주면 PR diff 대신 저장소 전체 REST Assured 파일을 검사
   - `pip-index-url`: 사내 PyPI 미러 주소가 필요할 때 지정
 
-## 3. Reusable Workflow (`.github/workflows/restassured-semgrep.yml`)
+## 3. Reusable Workflow: 다른 저장소가 부르는 워크플로 (`.github/workflows/restassured-semgrep.yml`)
 
 복사한 뒤 아래 한 줄의 `<MY_ORG>/<REUSABLE_WORKFLOWS_REPO>@v1` 을 실제 공용 저장소 주소와 릴리스 태그로 바꾼다.
 
