@@ -5,3 +5,6 @@ __pycache__/
 # built tools and sample build output
 skills/*/tool/target/
 tests/index-sample/target/
+
+# local design notes and check records, kept out of the repository
+/docs/

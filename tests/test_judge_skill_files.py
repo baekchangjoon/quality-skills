@@ -1,7 +1,4 @@
-"""Checks that the claim-mutation-judge skill folder is well formed and wired into the repository.
-
-REQ-017 and REQ-018 in docs/superpowers/requirements/2026-12-23-judge-tests-requirements.md.
-"""
+"""Checks that the claim-mutation-judge skill folder is well formed and wired into the repository."""
 import os
 import json
 import re

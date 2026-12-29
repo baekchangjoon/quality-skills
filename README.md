@@ -243,7 +243,6 @@ tests/springcov-selftest.sh both coverage tools on tests/springcov-sample, stati
 tests/springcov-sample/   sample Spring service sources and black-box tests (never built or run)
 tests/judge-fixtures/     small repo the judge_report.py tests cite (product code, tests, helpers)
 tests/loadtest-selftest.sh the three load-test generators run out of process with their example config (cases in tests/loadtest_cases.py; needs Jinja2)
-docs/                     design, requirements and plan for claim-mutation-judge, and the write-up of its model runs
 tests/expected/           expected findings per skill
 ```
 
