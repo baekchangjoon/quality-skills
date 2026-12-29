@@ -42,7 +42,7 @@ if [ -z "$home" ]; then
     trap 'rm -rf "$tmp"' EXIT
     curl -fsSL --retry 3 -o "$tmp/jqa.zip" \
       "https://repo1.maven.org/maven2/com/buschmais/jqassistant/cli/jqassistant-commandline-neo4jv5/$jqa_version/$jqa_name-distribution.zip" \
-      || { echo "rule-graph: 내려받기 실패. JQASSISTANT_HOME 으로 풀어 둔 배포판을 지정할 수 있습니다." >&2; exit 3; }
+      || { echo "rule-graph: repo1.maven.org에서 내려받기 실패. 배포판을 따로 받아 풀고 JQASSISTANT_HOME 으로 지정하세요 (references/limits.md)." >&2; exit 3; }
     actual="$( (sha256sum "$tmp/jqa.zip" 2>/dev/null || shasum -a 256 "$tmp/jqa.zip") | cut -d' ' -f1)"
     if [ "$actual" != "$jqa_sha256" ]; then
       echo "rule-graph: jQAssistant 체크섬이 다릅니다 (기대 $jqa_sha256, 실제 $actual)" >&2; exit 3
