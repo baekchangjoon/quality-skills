@@ -54,6 +54,15 @@ bash "$rules/scripts/rule-coverage.sh" --root "$sample" --out "$work/static" --q
 summarize_rules "$work/static/rules.json" > "$work/static.txt"
 check springcov-rules-static "$work/static.txt"
 
+echo "== an installed skill's own sources are not the service's"
+cp -r "$sample" "$work/installed"
+mkdir -p "$work/installed/.claude/skills/tool/src/main/java"
+echo 'class Tool { void run(int n) { if (n < 0) { throw new IllegalStateException("tool"); } } }' \
+  > "$work/installed/.claude/skills/tool/src/main/java/Tool.java"
+bash "$rules/scripts/rule-coverage.sh" --root "$work/installed" --out "$work/hidden" --quiet
+summarize_rules "$work/hidden/rules.json" > "$work/hidden.txt"
+check springcov-rules-static "$work/hidden.txt"
+
 echo "== business-rule-coverage, coverage mode (lines json)"
 bash "$rules/scripts/rule-coverage.sh" --root "$sample" --lines-json "$sample/coverage-lines.json" --out "$work/cov" --quiet
 summarize_rules "$work/cov/rules.json" > "$work/cov.txt"

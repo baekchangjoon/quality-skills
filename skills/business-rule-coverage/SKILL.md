@@ -28,7 +28,7 @@ if (tier.equals("VIP") && points < 500)   throw new BookingRejectedException("VI
 
 ## 1. 돌리기
 
-대상 저장소 루트에서, 스킬 폴더 기준 경로로 실행한다. 두 가지가 있고 판정은 같다.
+명령은 모두 셸 스크립트이고 LLM을 부르지 않는다. 에이전트 없이 터미널이나 CI에서 그대로 돌릴 수 있다. 두 가지가 있고 판정은 같다.
 
 | | `rule-graph.sh` (기본) | `rule-coverage.sh` |
 |---|---|---|
@@ -38,12 +38,24 @@ if (tier.equals("VIP") && points < 500)   throw new BookingRejectedException("VI
 | 쓸 때 | 어느 도메인이 비었는지 볼 때 | 빌드가 안 되는 저장소, 빠른 확인 |
 
 ```bash
-# 도메인별: 먼저 빌드한다 (mvn compile 또는 ./gradlew classes)
-bash scripts/rule-graph.sh --root . --exec-dir /tmp/pjacoco-out --classes build/classes/java/main --out rule-coverage
+# 스킬 폴더의 위치. 터미널에서 처음 쓰면 저장소를 한 번 받는다
+git clone https://github.com/baekchangjoon/quality-skills ~/quality-skills
+SKILL=~/quality-skills/skills/business-rule-coverage
+
+cd /path/to/my-service                 # 확인할 저장소
+./gradlew classes                      # 또는 mvn compile. rule-coverage.sh만 쓰면 필요 없다
+
+# 도메인별 (정적 모드)
+bash $SKILL/scripts/rule-graph.sh --root . --out rule-coverage
+
+# 도메인별 (커버리지 모드: pjacoco가 남긴 .exec 폴더를 준다)
+bash $SKILL/scripts/rule-graph.sh --root . --exec-dir /tmp/pjacoco-out --out rule-coverage
 
 # 규칙 목록만: 소스만 읽는다
-bash scripts/rule-coverage.sh --root . --out rule-coverage
+bash $SKILL/scripts/rule-coverage.sh --root . --out rule-coverage
 ```
+
+결과는 `rule-coverage/domain-report.md` 부터 본다. 결과 폴더는 `.gitignore` 에 넣는다.
 
 - **`--exec-dir` 를 주면 커버리지 모드다.** pjacoco가 테스트마다 남긴 `.exec` 로 발동을 확인한다. 빼면 정적 모드이고, 그 엔드포인트를 부른 테스트를 모두 발동 후보로 본다. 게이트에는 커버리지 모드를 쓴다.
 - **출력 (`--out`):** `report.md` 와 `rules.json` (규칙마다 위치, 조건, 상태 코드, 응답에 보이는 것, 엔드포인트, 판정, 근거 테스트와 단언). `rule-graph.sh` 는 `domain-report.md`, `rule-graph.json` (규칙마다 도메인, 보는 값, 묶은 이유)과 그래프 저장소 `graph/` 를 더 만든다.
@@ -101,7 +113,9 @@ pjacoco로 테스트별 `.exec` 를 만드는 법은 [testseam/pjacoco](https://
 
 ## 7. CI에 넣기
 
-1. 이 스킬 폴더를 대상 저장소 `.claude/skills/` 아래에 넣는다.
+GitHub Actions용 틀이 있다. 다른 CI에서는 1번의 셸 명령을 그대로 쓰고 종료 코드로 성공과 실패를 가른다.
+
+1. 이 스킬 폴더를 대상 저장소 `.claude/skills/` 아래에 넣는다. 점으로 시작하는 폴더는 분석에서 빠지므로 스킬의 코드는 규칙으로 세지 않는다.
 2. `assets/business-rule-coverage.yml` 을 `.github/workflows/` 에 복사한다. 기본은 정적 모드로 보고서만 남긴다. 도메인별로 보려면 빌드 단계를 켜고 `GRAPH: 'true'` 로 바꾼다.
 3. 커버리지 모드로 게이트를 걸려면 워크플로의 주석대로 pjacoco를 붙여 테스트를 돌리는 단계를 채우고 `EXEC_DIR`, `MIN_RATIO` 를 정한다.
 

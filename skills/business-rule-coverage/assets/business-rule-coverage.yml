@@ -50,6 +50,7 @@ jobs:
       #     ./gradlew bootJar
       #     curl -sSLo pjacoco-agent.jar https://repo1.maven.org/maven2/dev/testseam/pjacoco/pjacoco-agent/3.0.0/pjacoco-agent-3.0.0.jar
       #     java -javaagent:pjacoco-agent.jar=destfile=build/pjacoco,port=6310,includes=com.example.* -jar build/libs/app.jar &
+      #     for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
       #     ./gradlew blackboxTest -Dpjacoco.control-url=http://127.0.0.1:6310
 
       # - name: Compile (needed for GRAPH and for EXEC_DIR)

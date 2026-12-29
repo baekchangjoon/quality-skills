@@ -55,8 +55,12 @@ public final class Sources {
         this.root = root;
     }
 
-    public static final Set<String> SKIP_DIRS = Set.of(".git", "build", "target", "node_modules", ".gradle",
-            ".idea", "out", "bin", ".mvn");
+    public static final Set<String> SKIP_DIRS = Set.of("build", "target", "node_modules", "out", "bin");
+
+    /** Build output and hidden folders (.git, .gradle, .claude: a skill installed there carries Java sources of its own). */
+    static boolean skipped(String dirName) {
+        return SKIP_DIRS.contains(dirName) || dirName.startsWith(".");
+    }
 
     /** Directories under root that end with the given suffix (for example src/main/java). */
     public static List<Path> findDirs(Path root, String... suffixes) throws IOException {
@@ -65,7 +69,7 @@ public final class Sources {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, java.nio.file.attribute.BasicFileAttributes attrs) {
                 String name = dir.getFileName() == null ? "" : dir.getFileName().toString();
-                if (!dir.equals(root) && SKIP_DIRS.contains(name)) return FileVisitResult.SKIP_SUBTREE;
+                if (!dir.equals(root) && skipped(name)) return FileVisitResult.SKIP_SUBTREE;
                 String p = dir.toString().replace('\\', '/');
                 for (String s : suffixes) {
                     if (p.endsWith("/" + s)) {
