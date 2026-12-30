@@ -1,10 +1,10 @@
 ---
 name: business-rule-coverage
-description: Measures business-rule coverage of a Java/Spring service's tests, grouped by domain area. Extracts the rules from main sources (guarded throws, ResponseStatusException, orElseThrow lambdas, error ResponseEntity returns, Bean Validation constraints), maps each to the error response the client sees, and checks per rule whether a test made it fire (pjacoco per-test .exec, JaCoCo XML or a line map) and asserted what tells it apart from other rejections (status if unique on the endpoint, else message or code). Then lays rules, tests and assertions over a jQAssistant bytecode graph to show, per entity (e.g. Reservation), which rules are pinned down and which are empty. Works from source alone without the graph. Use when a coverage target produced tests with loose or status-only assertions, to see which rules of a domain have no real test, or to gate a PR on satisfied rules.
+description: Measures business-rule coverage of a Java/Spring service's tests, grouped by domain area. Extracts the rules from main sources (guarded throws, ResponseStatusException, orElseThrow lambdas, error ResponseEntity returns, Bean Validation constraints), maps each to the error response the client sees, and checks per rule whether a test made it fire (pjacoco per-test .exec, JaCoCo XML or a line map) and asserted what tells it apart from other rejections (status if unique on the endpoint, else message or code). Then lays rules, tests and assertions over a jQAssistant bytecode graph to show, per entity (e.g. Reservation), which rules are pinned down and which are empty. Works from source alone without the graph. Can also list success rules (conditions that change what an accepted request returns or stores) as a separate, non-gating number. Use when a coverage target produced tests with loose or status-only assertions, to see which rules of a domain have no real test, or to gate a PR on satisfied rules.
 compatibility: Java 17+. Maven and Maven Central once, to build the tool jar (or set RULE_COVERAGE_JAR). Parses Java up to 21 syntax. Reads JaCoCo .exec files written by JaCoCo 0.8.11-0.8.13 (pjacoco 3.x). The domain graph (scripts/rule-graph.sh) also needs the target's compiled main classes, curl, and Maven Central once for jQAssistant 2.9.1 (140 MB, or set JQASSISTANT_HOME). scripts/rule-coverage.sh needs no build of the target; compiled classes only for --exec-dir.
 metadata:
   author: baekchangjoon
-  version: "1.1.0"
+  version: "1.2.0"
   language: ko
 ---
 
@@ -33,7 +33,7 @@ if (tier.equals("VIP") && points < 500)   throw new BookingRejectedException("VI
 | | `rule-graph.sh` (기본) | `rule-coverage.sh` |
 |---|---|---|
 | 얻는 것 | 도메인별 보고서, 규칙이 보는 값, 규칙 목록 | 규칙 목록 |
-| 대상 빌드 | 필요 (컴파일된 main 클래스) | 필요 없음 |
+| 대상 빌드 | 필요 (컴파일된 main 클래스) | 필요 없음 (`--exec-dir` 를 줄 때만 필요) |
 | 더 드는 것 | jQAssistant 첫 내려받기 140MB, 돌릴 때마다 15초쯤 | 없음 |
 | 쓸 때 | 어느 도메인이 비었는지 볼 때 | 빌드가 안 되는 저장소, 빠른 확인 |
 
@@ -43,7 +43,7 @@ git clone https://github.com/baekchangjoon/quality-skills ~/quality-skills
 SKILL=~/quality-skills/skills/business-rule-coverage
 
 cd /path/to/my-service                 # 확인할 저장소
-./gradlew classes                      # 또는 mvn compile. rule-coverage.sh만 쓰면 필요 없다
+./gradlew classes                      # 또는 mvn compile. rule-coverage.sh를 --exec-dir 없이 쓰면 필요 없다
 
 # 도메인별 (정적 모드)
 bash $SKILL/scripts/rule-graph.sh --root . --out rule-coverage
@@ -61,6 +61,7 @@ bash $SKILL/scripts/rule-coverage.sh --root . --out rule-coverage
 - **출력 (`--out`):** `report.md` 와 `rules.json` (규칙마다 위치, 조건, 상태 코드, 응답에 보이는 것, 엔드포인트, 판정, 근거 테스트와 단언). `rule-graph.sh` 는 `domain-report.md`, `rule-graph.json` (규칙마다 도메인, 보는 값, 묶은 이유)과 그래프 저장소 `graph/` 를 더 만든다.
 - 다른 커버리지 입력: `--xml-dir` (테스트마다 `<testId>.xml` JaCoCo XML), `--lines-json` (`{"Class#method": {"pkg/File.java": [줄...]}}`).
 - 테스트가 다른 저장소에 있으면 `--tests ../api-tests` (블랙박스 테스트 저장소), 게이트웨이 경로가 다르면 `--prefix-map /api/diary=/diaries`.
+- 그 밖의 옵션: `--main`(소스 폴더 지정), `--classes`(컴파일된 클래스 폴더), `--min-ratio 0.6`(충족 비율이 이보다 낮으면 1로 끝남), `--include-out-of-scope`, `--quiet`. 전체 목록은 `bash $SKILL/scripts/rule-coverage.sh --help`.
 - 종료 코드: 0 정상, 1 `--min-ratio` 미달, 2 사용법 오류나 클래스 없음, 3 그래프 단계 실패.
 
 pjacoco로 테스트별 `.exec` 를 만드는 법은 [testseam/pjacoco](https://github.com/testseam/pjacoco) README의 "Quick start" 와 spring-petclinic 예제를 따른다. 블랙박스 테스트면 서버를 `-javaagent:pjacoco-agent.jar=destfile=DIR,port=6310,includes=com.example.*` 로 띄우고 테스트에 `PjacocoExtension` 과 `PjacocoRestAssured.enable()` 을 붙인다.
@@ -97,6 +98,20 @@ pjacoco로 테스트별 `.exec` 를 만드는 법은 [testseam/pjacoco](https://
 
 정적 모드는 "엔드포인트를 부른 테스트"를 발동 후보로 본다. 같은 엔드포인트의 다른 규칙을 발동시킨 테스트도 후보가 되므로 `status-only` 와 `unasserted` 를 실제보다 많이 낸다. 수치를 게이트로 쓰려면 커버리지 모드를 쓴다.
 
+### 성공 규칙 (`--success-rules`)
+
+여기까지는 요청을 **거절하는** 규칙이다. `--success-rules` 를 주면 요청을 받아 준 뒤 응답 값, 저장되는 값, 목록에 들어갈 항목을 정하는 조건도 센다. 예: `if ("WELCOME10".equals(code)) points += 100;`. 거절 규칙과 다른 숫자이고 `--min-ratio` 와 종료 코드에 영향을 주지 않는다. 더 걸리는 시간은 보통 1초 안쪽이다.
+
+```bash
+bash $SKILL/scripts/rule-coverage.sh --root . --success-rules --out rule-coverage                              # 정적 모드
+bash $SKILL/scripts/rule-coverage.sh --root . --success-rules --exec-dir /tmp/pjacoco-out --out rule-coverage   # 커버리지 모드 (컴파일된 클래스가 필요)
+```
+
+`rule-coverage/success-report.md` 와 `success-rules.json` 이 더 생긴다. `rule-graph.sh` 에도 같은 옵션을 줄 수 있지만 도메인 보고서에는 넣지 않는다. 무엇을 세는지, 판정, 결과 파일 읽는 법은 [성공 규칙](references/success-rules.md)에 있다.
+
+- 보고서 맨 위에 "끝까지 읽지 못한 곳" 이 있으면 그곳의 규칙은 숫자에 없다. 같은 내용이 경고로도 나온다. 종료 코드는 바뀌지 않는다.
+- 메서드 하나가 너무 크면 건너뛰고 그 표에 적는다. 한도는 `--success-method-limit N` 으로 바꾼다(기본 10000000, `0` 은 한도 없음). 단순한 `if` 1000개가 있는 메서드가 4만쯤이라 보통은 걸리지 않는다.
+
 ## 5. 도메인 그래프
 
 `rule-graph.sh` 는 jQAssistant로 클래스를 읽어 만든 그래프에 규칙, 테스트, 단언을 노드로 얹는다. **판정은 바꾸지 않는다.** 그래프의 규칙 수나 판정이 `rules.json` 과 하나라도 다르면 보고서를 쓰지 않고 3으로 끝난다.
@@ -109,7 +124,7 @@ pjacoco로 테스트별 `.exec` 를 만드는 법은 [testseam/pjacoco](https://
 
 ## 6. 못 잡는 것
 
-[한계](references/limits.md)를 먼저 읽는다. 요약: 규칙 엔진·설정·DB에 있는 규칙, 예외 없이 조용히 거르는 규칙, 같은 줄의 `if (...) throw` 는 줄 커버리지로 발동을 확정 못 함, 리플렉션·동적 호출, 테스트의 어느 호출이 규칙을 발동시켰는지는 테스트 메서드 단위로만 봄.
+[한계](references/limits.md)를 먼저 읽는다. 요약: 규칙 엔진·설정·DB에 있는 규칙, 예외 없이 조용히 거르는 규칙([성공 규칙](references/success-rules.md)으로 따로 본다), 같은 줄의 `if (...) throw` 는 줄 커버리지로 발동을 확정 못 함, 리플렉션·동적 호출, 테스트의 어느 호출이 규칙을 발동시켰는지는 테스트 메서드 단위로만 봄.
 
 ## 7. CI에 넣기
 
@@ -118,5 +133,6 @@ GitHub Actions용 틀이 있다. 다른 CI에서는 1번의 셸 명령을 그대
 1. 이 스킬 폴더를 대상 저장소 `.claude/skills/` 아래에 넣는다. 점으로 시작하는 폴더는 분석에서 빠지므로 스킬의 코드는 규칙으로 세지 않는다.
 2. `assets/business-rule-coverage.yml` 을 `.github/workflows/` 에 복사한다. 기본은 정적 모드로 보고서만 남긴다. 도메인별로 보려면 빌드 단계를 켜고 `GRAPH: 'true'` 로 바꾼다.
 3. 커버리지 모드로 게이트를 걸려면 워크플로의 주석대로 pjacoco를 붙여 테스트를 돌리는 단계를 채우고 `EXEC_DIR`, `MIN_RATIO` 를 정한다.
+4. 성공 규칙도 보려면 `SUCCESS_RULES: 'true'` 로 바꾼다. 요약에 표가 하나 더 붙고, 체크를 실패시키지는 않는다.
 
 검증 결과(대상 13개, 사람이 만든 정답 목록과 비교): 저장소 README의 "규칙 커버리지와 단언 커버리지" 절.

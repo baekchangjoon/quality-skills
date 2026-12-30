@@ -50,6 +50,7 @@ public final class TestModel {
         public final Set<String> tokens = new LinkedHashSet<>();  // literal values the assertion compares with
         public final Set<String> ignored = new LinkedHashSet<>(); // whole-object comparison: ignored fields
         public String db;                // kind=db: entity or table hint
+        public Node node;                // the call that asserts, for checks that need the matcher itself
         public String via;
     }
 
@@ -780,6 +781,7 @@ public final class TestModel {
         a.call = call;
         a.kind = kind;
         a.line = Sources.line(at);
+        a.node = at;
         Sources.Unit u = testSources.unitOf(at);
         a.file = u == null ? null : u.rel;
         a.via = ctx.via;

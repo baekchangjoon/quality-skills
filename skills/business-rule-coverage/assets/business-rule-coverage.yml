@@ -34,6 +34,7 @@ jobs:
       CLASSES_DIR: ''        # e.g. build/classes/java/main (default: found under the repo)
       TESTS_DIR: ''          # extra test repository/folder, e.g. api-tests
       GRAPH: ''              # 'true' = domain report; needs the "Compile" step below
+      SUCCESS_RULES: ''      # 'true' = also report success rules (never fails the check)
       MIN_RATIO: ''          # e.g. 0.6 to fail below 60% satisfied rules (coverage mode recommended)
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +73,7 @@ jobs:
           [ -n "$CLASSES_DIR" ] && args+=(--classes "$CLASSES_DIR")
           [ -n "$TESTS_DIR" ] && args+=(--tests "$TESTS_DIR")
           [ -n "$MIN_RATIO" ] && args+=(--min-ratio "$MIN_RATIO")
+          [ "$SUCCESS_RULES" = true ] && args+=(--success-rules)
           script=rule-coverage.sh; report=report.md
           if [ "$GRAPH" = true ]; then script=rule-graph.sh; report=domain-report.md; fi
           set +e
@@ -79,6 +81,7 @@ jobs:
           code=$?
           set -e
           cat "$RUNNER_TEMP/rule-coverage/$report" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$RUNNER_TEMP/rule-coverage/success-report.md" ]; then cat "$RUNNER_TEMP/rule-coverage/success-report.md" >> "$GITHUB_STEP_SUMMARY"; fi
           exit $code
 
       - name: Keep report

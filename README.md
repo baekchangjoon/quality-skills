@@ -10,7 +10,7 @@
 | [restassured-index-source](skills/restassured-index-source/SKILL.md) | 소스를 파싱해 REST Assured에 닿는 테스트 파일과 단언 헬퍼를 찾는다. import 없이 부모 클래스, 헬퍼, 래퍼 라이브러리를 거쳐 쓰는 파일도 찾는다. 빌드가 필요 없다. 결과를 restassured-semgrep의 `--targets` / `--assert-helpers` 에 넘긴다 |
 | [restassured-index-jdeps](skills/restassured-index-jdeps/SKILL.md) | 같은 일을 컴파일된 테스트 클래스와 jdeps, javap로 한다. 빌드가 필요하다. 외부 테스트 라이브러리의 타입까지 본다 |
 | [openapi-contract-filter](skills/openapi-contract-filter/SKILL.md) | REST Assured 테스트에 OpenAPI 검증기를 전역 필터 하나로 붙여, 모든 요청과 응답을 명세와 대조한다. 실행 시점 검사라 명세와 떠 있는 서버가 필요하다 |
-| [business-rule-coverage](skills/business-rule-coverage/SKILL.md) | Java/Spring 서비스의 업무 규칙 커버리지를 잰다. 코드에서 규칙(조건이 붙은 throw, 오류 응답, Bean Validation 제약)을 뽑아 클라이언트가 받는 오류 응답과 잇는다. 그중 테스트가 실제로 걸리게 했고(pjacoco 테스트별 커버리지) 다른 규칙과 구분되게 단언한 규칙을 센다. 빌드된 클래스가 있으면 규칙을 jQAssistant 그래프에 얹어 엔티티(도메인)별로 어떤 규칙이 비었는지 보여 준다. 소스만 읽는 방식과 커버리지 없이 도는 정적 모드도 있다 |
+| [business-rule-coverage](skills/business-rule-coverage/SKILL.md) | Java/Spring 서비스의 업무 규칙 커버리지를 잰다. 코드에서 규칙(조건이 붙은 throw, 오류 응답, Bean Validation 제약)을 뽑아 클라이언트가 받는 오류 응답과 잇는다. 그중 테스트가 실제로 걸리게 했고(pjacoco 테스트별 커버리지) 다른 규칙과 구분되게 단언한 규칙을 센다. 빌드된 클래스가 있으면 규칙을 jQAssistant 그래프에 얹어 엔티티(도메인)별로 어떤 규칙이 비었는지 보여 준다. 소스만 읽는 방식과 커버리지 없이 도는 정적 모드도 있다. 옵션을 켜면 요청을 받아 준 뒤 응답이나 저장 값을 바꾸는 조건(성공 규칙)도 별도 숫자로 센다 |
 | [response-assertion-coverage](skills/response-assertion-coverage/SKILL.md) | 테스트가 값까지 확인한 응답 필드(있는지만 본 것은 빼고)와, 쓰기 엔드포인트가 바꾼 뒤 테스트가 다시 읽어 확인한 엔티티 필드를 센다. 정적 검사라 코드만 읽고 서버를 부르지 않는다 |
 | [claim-mutation-judge](skills/claim-mutation-judge/SKILL.md) | 테스트가 지킨다고 말하는 제품 코드를 사본에서 일부러 깨뜨리고 그 테스트를 돌려, 실패하는지 본다. 통과하지만 아무것도 지키지 않는 테스트를 찾는다. 모양만 보는 규칙으로는 보이지 않는 것들이다. 결과는 권고이고, 스크립트가 인용한 줄을 확인해 JSON과 Markdown 보고서를 쓴다 |
 | [extract-factors](skills/extract-factors/SKILL.md) | 테스트를 거꾸로 읽어, 어떤 입력을 바꿔 봤고 서비스 코드가 받는 값 가운데 무엇을 안 써 봤는지 찾는다. 유망한 것은 일회용 서비스에 한 번씩 보내 보고 입력 후보(보강 추천, 결함 의심, 규칙 확인 필요 등)로 돌려준다. 코드가 검증을 빠뜨린 입력을 찾는다. 결과는 권고이고 테스트를 쓰지는 않는다 |
@@ -125,6 +125,8 @@ bash skills/response-assertion-coverage/scripts/assertion-coverage.sh --root . -
 ```
 
 `rule-graph.sh` 는 규칙, 테스트, 단언을 jQAssistant 바이트코드 그래프에 얹어 엔티티별로 묶는다(`domain-report.md`). 빌드된 클래스가 필요하고, 처음에 jQAssistant 140MB를 받는다. 판정은 `rule-coverage.sh` 와 같다. pjacoco를 붙여 돌린 spring-petclinic에서는 Reservation이 27개 중 1개, Owner가 10개 중 5개 충족이었다.
+
+두 스크립트에 `--success-rules` 를 주면 **성공 규칙**도 센다. 요청을 거절하지 않으면서 응답 값, 저장되는 값, 목록에 들어갈 항목을 정하는 조건이다(`success-report.md`). 거절 규칙과 다른 숫자이고 체크를 실패시키지 않는다. spring-petclinic에서는 12개 중 5개 충족이었다. 설명은 [성공 규칙](skills/business-rule-coverage/references/success-rules.md)에 있다.
 
 두 도구는 파서(JavaParser, 클래스패스 없음)를 `qualityskills.springcov.core` 에서 함께 쓴다. 따로 설치할 수 있게 스킬 폴더마다 사본을 두고, 자체 테스트가 두 사본이 같은지 확인한다.
 
@@ -267,8 +269,11 @@ tests/openapi-sample/     계약 필터용 예제 명세, 스텁 서버, Maven �
 tests/index-sample/       예제 Maven 테스트 프로젝트 (부모 클래스, 헬퍼, 빌드 밖의 생성 테스트)
 tests/springcov-selftest.sh tests/springcov-sample에 커버리지 도구 두 개를 실행 (정적, 테스트별 줄 목록 사용)
 tests/springcov-sample/   예제 Spring 서비스 소스와 블랙박스 테스트 (빌드하거나 실행하지 않음)
+tests/success-rules-sample/ 성공 규칙용 예제 서비스 소스와 블랙박스 테스트 (빌드하거나 실행하지 않음)
+tests/success_rules_summary.py, tests/make_large_service.py  성공 규칙 자체 테스트가 쓰는 도우미 (결과 요약, 아주 큰 메서드 만들기)
 tests/rule-graph-selftest.sh tests/rule-graph-sample을 컴파일하고 rule-graph.sh를 실행 (도메인 묶음, 판정 대조, 오래된 클래스, 멀티 모듈. jQAssistant를 받음)
 tests/rule-graph-sample/  예제 Spring 서비스 (컴파일만 하고 실행하지 않음)
+tests/success-rules-selftest.sh  tests/success-rules-sample에 --success-rules를 실행 (찾은 규칙과 판정, 꺼졌을 때 그대로인지, 아주 큰 메서드)
 tests/judge-fixtures/     judge_report.py 테스트가 인용하는 작은 저장소 (제품 코드, 테스트, 헬퍼)
 tests/loadtest-selftest.sh 부하 테스트 생성기 세 개를 예시 설정으로 별도 프로세스에서 실행 (사례는 tests/loadtest_cases.py, Jinja2 필요)
 tests/expected/           스킬마다 기대하는 결과
