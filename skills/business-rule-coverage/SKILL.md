@@ -33,7 +33,7 @@ if (tier.equals("VIP") && points < 500)   throw new BookingRejectedException("VI
 | | `rule-graph.sh` (기본) | `rule-coverage.sh` |
 |---|---|---|
 | 얻는 것 | 도메인별 보고서, 규칙이 보는 값, 규칙 목록 | 규칙 목록 |
-| 대상 빌드 | 필요 (컴파일된 main 클래스) | 필요 없음 |
+| 대상 빌드 | 필요 (컴파일된 main 클래스) | 필요 없음 (`--exec-dir` 를 줄 때만 필요) |
 | 더 드는 것 | jQAssistant 첫 내려받기 140MB, 돌릴 때마다 15초쯤 | 없음 |
 | 쓸 때 | 어느 도메인이 비었는지 볼 때 | 빌드가 안 되는 저장소, 빠른 확인 |
 
@@ -43,7 +43,7 @@ git clone https://github.com/baekchangjoon/quality-skills ~/quality-skills
 SKILL=~/quality-skills/skills/business-rule-coverage
 
 cd /path/to/my-service                 # 확인할 저장소
-./gradlew classes                      # 또는 mvn compile. rule-coverage.sh만 쓰면 필요 없다
+./gradlew classes                      # 또는 mvn compile. rule-coverage.sh를 --exec-dir 없이 쓰면 필요 없다
 
 # 도메인별 (정적 모드)
 bash $SKILL/scripts/rule-graph.sh --root . --out rule-coverage
@@ -104,7 +104,7 @@ pjacoco로 테스트별 `.exec` 를 만드는 법은 [testseam/pjacoco](https://
 
 ```bash
 bash $SKILL/scripts/rule-coverage.sh --root . --success-rules --out rule-coverage                              # 정적 모드
-bash $SKILL/scripts/rule-coverage.sh --root . --success-rules --exec-dir /tmp/pjacoco-out --out rule-coverage   # 커버리지 모드
+bash $SKILL/scripts/rule-coverage.sh --root . --success-rules --exec-dir /tmp/pjacoco-out --out rule-coverage   # 커버리지 모드 (컴파일된 클래스가 필요)
 ```
 
 `rule-coverage/success-report.md` 와 `success-rules.json` 이 더 생긴다. `rule-graph.sh` 에도 같은 옵션을 줄 수 있지만 도메인 보고서에는 넣지 않는다. 무엇을 세는지, 판정, 결과 파일 읽는 법은 [성공 규칙](references/success-rules.md)에 있다.
