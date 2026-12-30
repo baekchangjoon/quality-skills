@@ -1,0 +1,70 @@
+# Success-rule report (found with Joern) on pull requests.
+# Copy to .github/workflows/ in a repository that has business-rule-coverage under .claude/skills/.
+#
+# Reads main and test sources, no build. Writes success-report.md to the job summary and keeps the result files as an
+# artifact. The number never fails the check. The first run downloads Joern (1.8 GB); later runs take 200 MB from the cache.
+# For coverage mode run the suite with pjacoco first, as in business-rule-coverage.yml, and set EXEC_DIR.
+name: success-rules-joern
+
+on:
+  pull_request:
+    paths:
+      - '**/*.java'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: success-rules-joern-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  success-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SKILL_DIR: .claude/skills/business-rule-coverage
+      EXEC_DIR: ''           # e.g. build/pjacoco (empty = static mode); needs compiled classes
+      TESTS_DIR: ''          # extra test repository/folder, e.g. api-tests
+      JOERN_XMX: ''          # memory for Joern, e.g. 8g (empty = a quarter of the runner's)
+      FAIL_ON_SKIPPED: ''    # 'true' = fail when some code could not be read (exit code 4)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: .claude/skills/business-rule-coverage/tool/pom.xml
+
+      - name: Cache Joern
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/quality-skills
+          key: joern-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.claude/skills/business-rule-coverage/scripts/success-rules-joern.sh') }}
+
+      - name: Success rules
+        run: |
+          args=(--root . --out "$RUNNER_TEMP/rule-coverage")
+          [ -n "$EXEC_DIR" ] && args+=(--exec-dir "$EXEC_DIR")
+          [ -n "$TESTS_DIR" ] && args+=(--tests "$TESTS_DIR")
+          set +e
+          bash "$SKILL_DIR/scripts/success-rules-joern.sh" "${args[@]}"
+          code=$?
+          set -e
+          if [ -f "$RUNNER_TEMP/rule-coverage/success-report.md" ]; then cat "$RUNNER_TEMP/rule-coverage/success-report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ "$code" -eq 4 ] && [ "$FAIL_ON_SKIPPED" != true ]; then
+            echo "::warning::Some code could not be read. See the table at the top of success-report.md."
+            code=0
+          fi
+          exit $code
+
+      - name: Keep report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: success-rules-joern
+          path: ${{ runner.temp }}/rule-coverage
+          if-no-files-found: ignore
+          retention-days: 14

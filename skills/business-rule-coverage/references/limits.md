@@ -3,7 +3,7 @@
 ## 규칙 추출
 
 - **코드에 없는 규칙은 못 본다.** 규칙 엔진, 설정 파일, DB 테이블, 외부 정책 서비스에 있는 규칙, 요구사항에는 있지만 구현이 빠진 규칙.
-- **예외 없이 조용히 거르는 규칙**(필터링, 기본값으로 바꿈, 200 응답에 `"ok": false`)은 `error-response` 모양이 아니면 세지 않는다.
+- **예외 없이 조용히 거르는 규칙**(필터링, 기본값으로 바꿈, 200 응답에 `"ok": false`)은 `error-response` 모양이 아니면 거절 규칙으로 세지 않는다. 값을 바꾸거나 목록을 좁히는 조건은 [성공 규칙](success-rules.md)으로 따로 본다.
 - **이름 기반 호출 그래프.** 수신 객체의 선언 타입(필드·파라미터·지역 변수)과 저장소 안 하위 타입으로 호출 대상을 찾는다. 리플렉션, 이벤트 발행, AOP, 프록시, 람다에 담아 넘긴 호출은 놓친다. 이때 규칙의 엔드포인트가 비고, 구분 가능성은 `unknown` 이 된다.
 - **팩터리로 만드는 예외**(`throw ErrorCode.X.exception()`)는 팩터리의 `return new ...` 를 하나만 따라간다.
 - **커스텀 오류 처리**(`ErrorWebExceptionHandler`, `ErrorController`)는 `if (ex instanceof X) status = HttpStatus.Y` 모양만 읽는다.
@@ -34,3 +34,7 @@
 - **판정은 더 정확해지지 않는다.** 발동과 단언은 위의 방식 그대로이고, 그래프는 묶고 보여 주는 일과 규칙 위치를 바이트코드로 확인하는 일을 한다.
 - **사내 미러를 쓰는 곳:** jQAssistant 배포판은 항상 `repo1.maven.org` 에서 받고 `~/.m2/settings.xml` 의 미러를 따르지 않는다. 막혀 있으면 배포판(`jqassistant-commandline-neo4jv5-2.9.1-distribution.zip`)을 따로 받아 풀고 `JQASSISTANT_HOME` 으로 지정한다. 플러그인은 미러 설정을 따른다.
 - jQAssistant 배포판은 체크섬으로 고정하지만, 처음 돌 때 Maven Central에서 받는 jQAssistant 플러그인은 버전만 고정된다.
+
+## 성공 규칙 (success-rules-joern.sh)
+
+[성공 규칙](success-rules.md)과 [Joern으로 성공 규칙 찾기](success-rules-joern.md)의 "못 잡는 것" 에 따로 적었다.
