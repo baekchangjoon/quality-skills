@@ -108,6 +108,17 @@ pjacoco로 테스트별 `.exec` 를 만드는 법은 [testseam/pjacoco](https://
 
 노드와 관계, 직접 질의하는 법은 [그래프 모델](references/graph.md)에 있다. 엔티티가 하나뿐인 서비스에서는 도메인으로 나눌 것이 없어 `report.md` 와 큰 차이가 없다.
 
+### 성공 규칙을 Joern으로 찾기
+
+여기까지는 요청을 **거절하는** 규칙이다. `success-rules-joern.sh` 는 요청을 받아 준 뒤 응답 값, 저장되는 값, 목록에 들어갈 항목을 정하는 조건(성공 규칙)도 센다. 예: `if ("WELCOME10".equals(code)) points += 100;`. 거절 규칙과 다른 숫자이고 `--min-ratio` 에 들어가지 않는다.
+
+```bash
+bash $SKILL/scripts/success-rules-joern.sh --root . --out rule-coverage                               # 정적 모드
+bash $SKILL/scripts/success-rules-joern.sh --root . --exec-dir /tmp/pjacoco-out --out rule-coverage    # 커버리지 모드
+```
+
+대상 빌드는 필요 없다. 처음에 [Joern](https://joern.io) 1.8GB를 받고(200MB만 남는다), 돌릴 때마다 30초쯤 걸린다. 읽지 못한 코드가 있으면 `success-report.md` 맨 위에 적고 4로 끝난다. 무엇을 세는지와 결과 읽는 법은 [성공 규칙](references/success-rules.md), 설치·옵션·CI·한계는 [Joern으로 성공 규칙 찾기](references/success-rules-joern.md)에 있다.
+
 ## 6. 못 잡는 것
 
 [한계](references/limits.md)를 먼저 읽는다. 요약: 규칙 엔진·설정·DB에 있는 규칙, 예외 없이 조용히 거르는 규칙([성공 규칙](references/success-rules.md)으로 따로 본다), 같은 줄의 `if (...) throw` 는 줄 커버리지로 발동을 확정 못 함, 리플렉션·동적 호출, 테스트의 어느 호출이 규칙을 발동시켰는지는 테스트 메서드 단위로만 봄.

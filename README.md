@@ -128,6 +128,12 @@ bash skills/response-assertion-coverage/scripts/assertion-coverage.sh --root . -
 
 두 도구는 파서(JavaParser, 클래스패스 없음)를 `qualityskills.springcov.core` 에서 함께 쓴다. 따로 설치할 수 있게 스킬 폴더마다 사본을 두고, 자체 테스트가 두 사본이 같은지 확인한다.
 
+`success-rules-joern.sh` 는 **성공 규칙**도 센다. 요청을 거절하지 않으면서 응답 값, 저장되는 값, 목록에 들어갈 항목을 정하는 조건이다(`success-report.md`). 코드 그래프 도구 [Joern](https://joern.io)으로 찾는다. 처음에 1.8GB를 받고 돌릴 때마다 30초쯤 걸린다. 거절 규칙과 다른 숫자이고 `--min-ratio` 에 들어가지 않는다. spring-petclinic에서는 12개 중 5개 충족이었다. 설명은 [Joern으로 성공 규칙 찾기](skills/business-rule-coverage/references/success-rules-joern.md)에 있다.
+
+```bash
+bash skills/business-rule-coverage/scripts/success-rules-joern.sh --root . --out rule-coverage
+```
+
 사람이 만든 목록과 비교한 정확도다. 대상은 공개 예제 저장소 13개(backend-samples 5개, spring-petclinic, tainted-spring 7개)이고, 목록은 별도 작성자가 도구의 출력을 보기 전에 코드에서 만들었다.
 
 | | 이 목록으로 조정하기 전 | 조정한 뒤 |
@@ -267,10 +273,13 @@ tests/openapi-sample/     계약 필터용 예제 명세, 스텁 서버, Maven �
 tests/index-sample/       예제 Maven 테스트 프로젝트 (부모 클래스, 헬퍼, 빌드 밖의 생성 테스트)
 tests/springcov-selftest.sh tests/springcov-sample에 커버리지 도구 두 개를 실행 (정적, 테스트별 줄 목록 사용)
 tests/springcov-sample/   예제 Spring 서비스 소스와 블랙박스 테스트 (빌드하거나 실행하지 않음)
+tests/success-rules-sample/ 성공 규칙용 예제 서비스 소스와 블랙박스 테스트 (빌드하거나 실행하지 않음)
+tests/success_rules_summary.py, tests/make_large_service.py  성공 규칙 자체 테스트가 쓰는 도우미 (결과 요약, 아주 큰 메서드 만들기)
 tests/rule-graph-selftest.sh tests/rule-graph-sample을 컴파일하고 rule-graph.sh를 실행 (도메인 묶음, 판정 대조, 오래된 클래스, 멀티 모듈. jQAssistant를 받음)
 tests/rule-graph-sample/  예제 Spring 서비스 (컴파일만 하고 실행하지 않음)
 tests/judge-fixtures/     judge_report.py 테스트가 인용하는 작은 저장소 (제품 코드, 테스트, 헬퍼)
 tests/loadtest-selftest.sh 부하 테스트 생성기 세 개를 예시 설정으로 별도 프로세스에서 실행 (사례는 tests/loadtest_cases.py, Jinja2 필요)
+tests/success-rules-joern-selftest.sh  tests/success-rules-sample에 success-rules-joern.sh를 실행 (찾은 규칙과 판정, 같은 결과가 다시 나오는지, 읽지 못한 코드 알림. Joern을 받음)
 tests/expected/           스킬마다 기대하는 결과
 ```
 

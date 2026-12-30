@@ -18,7 +18,7 @@ public final class RuleCoverage {
 
     static final String VERSION = "1.2.0";
     static final String USAGE = """
-            usage: rule-coverage [--root DIR] [--main DIR]... [--tests DIR]...
+            usage: rule-coverage [--root DIR] [--main DIR]... [--tests DIR]... [--success-from FILE]
                                  [--exec-dir DIR [--classes DIR]...] [--xml-dir DIR] [--lines-json FILE]
                                  [--prefix-map /from=/to]... [--include-out-of-scope] [--min-ratio 0.0-1.0]
                                  [--graph-facts FILE] [--out DIR] [--quiet]
@@ -30,6 +30,8 @@ public final class RuleCoverage {
               --classes     compiled main classes for the .exec files (default: build/classes/java/main, target/classes)
               --xml-dir     one JaCoCo XML report per test, named <testId>.xml
               --lines-json  {"<testId>": {"pkg/File.java": [lines]}}
+              --success-from  success rules that Joern found; scripts/success-rules-joern.sh makes the file and passes it on
+                            (writes success-rules.json, success-report.md; a separate number, never part of --min-ratio)
               --prefix-map  rewrite a path prefix the tests call before matching endpoints (gateway routes)
               --graph-facts write rules, tests and assertions for the jQAssistant graph (scripts/rule-graph.sh does this)
               graph-report  turn jQAssistant's result into domain-report.md and rule-graph.json (same script)
@@ -44,12 +46,14 @@ public final class RuleCoverage {
     final List<Path> classDirs = new ArrayList<>();
     Path xmlDir;
     Path linesJson;
+    Path successFrom;
     final List<String[]> prefixMaps = new ArrayList<>();
     boolean includeOutOfScope;
     Double minRatio;
     Path out = Paths.get("rule-coverage");
     Path graphFacts;
     boolean quiet;
+    boolean deepStack;
 
     public static void main(String[] args) throws Exception {
         RuleCoverage rc = new RuleCoverage();
@@ -57,13 +61,26 @@ public final class RuleCoverage {
         try {
             if (args.length > 0 && args[0].equals("graph-report")) System.exit(GraphReport.run(args));
             rc.parse(args);
-            code = rc.run();
+            code = rc.deepStack ? rc.runWithDeepStack() : rc.run();
         } catch (IllegalArgumentException e) {
             System.err.println("rule-coverage: " + e.getMessage());
             System.err.println(USAGE);
             code = 2;
         }
         System.exit(code);
+    }
+
+    /** Long "a" + "b" + ... chains and deep nesting are deep syntax trees: walk them on a thread with room for that. */
+    int runWithDeepStack() throws Exception {
+        java.util.concurrent.FutureTask<Integer> task = new java.util.concurrent.FutureTask<>(this::run);
+        Thread t = new Thread(null, task, "rule-coverage", 1L << 29);
+        t.start();
+        try {
+            return task.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof Exception cause) throw cause;
+            throw e;
+        }
     }
 
     void parse(String[] a) {
@@ -77,6 +94,10 @@ public final class RuleCoverage {
                 case "--classes" -> classDirs.add(Paths.get(val(a, ++i, k)));
                 case "--xml-dir" -> xmlDir = Paths.get(val(a, ++i, k));
                 case "--lines-json" -> linesJson = Paths.get(val(a, ++i, k));
+                case "--success-from" -> {
+                    successFrom = Paths.get(val(a, ++i, k));
+                    deepStack = true;
+                }
                 case "--prefix-map" -> {
                     String v = val(a, ++i, k);
                     int eq = v.indexOf('=');
@@ -192,6 +213,11 @@ public final class RuleCoverage {
         Files.writeString(out.resolve("report.md"), md, StandardCharsets.UTF_8);
         if (graphFacts != null) {
             GraphFacts.write(graphFacts, root, graphClasses, coverageMode, includeOutOfScope, rules, eps, tm, callEps, id -> resolveTest(id, byNorm, bySimple));
+        }
+        if (successFrom != null) {
+            SuccessReport success = JoernRules.read(successFrom, main, eps);
+            success.judge(coverageMode, cov, tm, callEps, id -> resolveTest(id, byNorm, bySimple));
+            success.write(out, coverageMode, quiet);
         }
 
         long inScope = rules.stream().filter(r -> includeOutOfScope || r.inScope).count();

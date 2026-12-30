@@ -34,3 +34,7 @@
 - **판정은 더 정확해지지 않는다.** 발동과 단언은 위의 방식 그대로이고, 그래프는 묶고 보여 주는 일과 규칙 위치를 바이트코드로 확인하는 일을 한다.
 - **사내 미러를 쓰는 곳:** jQAssistant 배포판은 항상 `repo1.maven.org` 에서 받고 `~/.m2/settings.xml` 의 미러를 따르지 않는다. 막혀 있으면 배포판(`jqassistant-commandline-neo4jv5-2.9.1-distribution.zip`)을 따로 받아 풀고 `JQASSISTANT_HOME` 으로 지정한다. 플러그인은 미러 설정을 따른다.
 - jQAssistant 배포판은 체크섬으로 고정하지만, 처음 돌 때 Maven Central에서 받는 jQAssistant 플러그인은 버전만 고정된다.
+
+## 성공 규칙 (success-rules-joern.sh)
+
+[성공 규칙](success-rules.md)과 [Joern으로 성공 규칙 찾기](success-rules-joern.md)의 "못 잡는 것" 에 따로 적었다.

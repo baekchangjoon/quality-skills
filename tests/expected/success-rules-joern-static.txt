@@ -1,0 +1,8 @@
+engine joern mode static rules=6 satisfied=3 ratio=0.5 presence=1 presence_satisfied=1 skipped=0
+rule BookingController.java:49 if | month == 7 || month == 8 | response: -> satisfied satisfied_by=julyIsPeakSeason
+rule BookingResponse.java:6 expression | b.getNights() >= 7 | response:longStay -> satisfied satisfied_by=aWeekIsALongStay
+rule BookingService.java:20 ternary | req.points() == null | db:Booking.points,response:points -> unasserted satisfied_by=
+presence BookingService.java:26 if | req.status() != null | db:Booking.status,response:status -> satisfied satisfied_by=statusCanBeChanged
+rule BookingService.java:34 filter | minNights == null || b.getNights() >= minNights | response:[] -> satisfied satisfied_by=minNightsNarrowsTheList
+rule BookingService.java:42 if | one.nights() == null || one.nights() < 1 | db:Booking.nights,db:Booking.points,db:Booking.status,response:created -> weak-assertion satisfied_by=
+rule BookingService.java:53 if | "CANCELLED".equals(booking.getStatus()) | db:Booking.status -> no-test satisfied_by=
