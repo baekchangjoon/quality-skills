@@ -144,6 +144,8 @@ jobs:
             skills/response-assertion-coverage/tool/pom.xml
       - name: business-rule-coverage and response-assertion-coverage self-test
         run: bash tests/springcov-selftest.sh
+      - name: success rules self-test
+        run: bash tests/success-rules-selftest.sh
 
   rule-graph:
     runs-on: ubuntu-latest

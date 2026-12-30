@@ -21,6 +21,7 @@ public final class RuleCoverage {
             usage: rule-coverage [--root DIR] [--main DIR]... [--tests DIR]...
                                  [--exec-dir DIR [--classes DIR]...] [--xml-dir DIR] [--lines-json FILE]
                                  [--prefix-map /from=/to]... [--include-out-of-scope] [--min-ratio 0.0-1.0]
+                                 [--success-rules [--success-method-limit N]]
                                  [--graph-facts FILE] [--out DIR] [--quiet]
                    rule-coverage graph-report --facts FILE --jqa-report FILE --out DIR [--quiet]
               --main        main source roots (default: every src/main/java under --root)
@@ -34,6 +35,10 @@ public final class RuleCoverage {
               --graph-facts write rules, tests and assertions for the jQAssistant graph (scripts/rule-graph.sh does this)
               graph-report  turn jQAssistant's result into domain-report.md and rule-graph.json (same script)
               --min-ratio   exit 1 when satisfied / in-scope rules is below this
+              --success-rules  also list conditions that change an accepted request's answer or stored data
+                            (success-rules.json, success-report.md); a separate number, never part of --min-ratio
+              --success-method-limit  skip and report methods that need more syntax nodes read than this
+                            (default 10000000, 0 = no limit)
             Without per-test coverage the tool runs in static mode: a rule counts when a test that calls its
             endpoint asserts what tells the rule apart; whether the rule fired is not checked.""";
 
@@ -47,9 +52,12 @@ public final class RuleCoverage {
     final List<String[]> prefixMaps = new ArrayList<>();
     boolean includeOutOfScope;
     Double minRatio;
+    boolean successRules;
+    int successMethodLimit = SuccessRules.METHOD_LIMIT;
     Path out = Paths.get("rule-coverage");
     Path graphFacts;
     boolean quiet;
+    boolean deepStack;
 
     public static void main(String[] args) throws Exception {
         RuleCoverage rc = new RuleCoverage();
@@ -57,13 +65,26 @@ public final class RuleCoverage {
         try {
             if (args.length > 0 && args[0].equals("graph-report")) System.exit(GraphReport.run(args));
             rc.parse(args);
-            code = rc.run();
+            code = rc.deepStack ? rc.runWithDeepStack() : rc.run();
         } catch (IllegalArgumentException e) {
             System.err.println("rule-coverage: " + e.getMessage());
             System.err.println(USAGE);
             code = 2;
         }
         System.exit(code);
+    }
+
+    /** Long "a" + "b" + ... chains and deep nesting are deep syntax trees: walk them on a thread with room for that. */
+    int runWithDeepStack() throws Exception {
+        java.util.concurrent.FutureTask<Integer> task = new java.util.concurrent.FutureTask<>(this::run);
+        Thread t = new Thread(null, task, "rule-coverage", 1L << 29);
+        t.start();
+        try {
+            return task.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof Exception cause) throw cause;
+            throw e;
+        }
     }
 
     void parse(String[] a) {
@@ -89,6 +110,14 @@ public final class RuleCoverage {
                         minRatio = Double.parseDouble(val(a, ++i, k));
                     } catch (NumberFormatException e) {
                         throw new IllegalArgumentException("--min-ratio needs a number");
+                    }
+                }
+                case "--success-rules" -> successRules = deepStack = true;
+                case "--success-method-limit" -> {
+                    try {
+                        successMethodLimit = Integer.parseInt(val(a, ++i, k));
+                    } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException("--success-method-limit needs a whole number");
                     }
                 }
                 case "--graph-facts" -> graphFacts = Paths.get(val(a, ++i, k));
@@ -190,6 +219,13 @@ public final class RuleCoverage {
         writeJson(rules, tm, eps, cov, ex, matchedCalls, unmatchedCalls, unmatched, unknownTestIds, main, tests, props, coverageMode);
         String md = markdown(rules, tm, eps, cov, coverageMode, matchedCalls, unmatchedCalls, unmatched, unknownTestIds, main, tests);
         Files.writeString(out.resolve("report.md"), md, StandardCharsets.UTF_8);
+        if (successRules) {
+            SuccessRules found = new SuccessRules(main, eps, graph, ex, successMethodLimit);
+            found.run();
+            SuccessReport success = new SuccessReport("javaparser", found.rules, found.skipped);
+            success.judge(coverageMode, cov, tm, callEps, id -> resolveTest(id, byNorm, bySimple));
+            success.write(out, coverageMode, quiet);
+        }
         if (graphFacts != null) {
             GraphFacts.write(graphFacts, root, graphClasses, coverageMode, includeOutOfScope, rules, eps, tm, callEps, id -> resolveTest(id, byNorm, bySimple));
         }
