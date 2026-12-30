@@ -16,7 +16,7 @@ import java.util.*;
  */
 public final class RuleCoverage {
 
-    static final String VERSION = "1.1.0";
+    static final String VERSION = "1.2.0";
     static final String USAGE = """
             usage: rule-coverage [--root DIR] [--main DIR]... [--tests DIR]...
                                  [--exec-dir DIR [--classes DIR]...] [--xml-dir DIR] [--lines-json FILE]
@@ -24,8 +24,8 @@ public final class RuleCoverage {
                                  [--graph-facts FILE] [--out DIR] [--quiet]
                    rule-coverage graph-report --facts FILE --jqa-report FILE --out DIR [--quiet]
               --main        main source roots (default: every src/main/java under --root)
-              --tests       test source roots or repositories (default: src/test/java, src/integrationTest/java,
-                            src/it/java under --root)
+              --tests       test source roots or repositories (default: src/test/java and src/integrationTest,
+                            src/it, src/testIntegration, src/blackboxTest, src/e2eTest, src/apiTest under --root)
               --exec-dir    pjacoco output folder with one <testId>.exec (+ .json sidecar) per test
               --classes     compiled main classes for the .exec files (default: build/classes/java/main, target/classes)
               --xml-dir     one JaCoCo XML report per test, named <testId>.xml

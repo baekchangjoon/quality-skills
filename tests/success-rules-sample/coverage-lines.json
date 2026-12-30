@@ -1,0 +1,8 @@
+{
+  "BookingApiTest#createReturnsAnId": {"sample/stay/BookingService.java": [17, 20, 21], "sample/stay/BookingResponse.java": [6]},
+  "BookingApiTest#aWeekIsALongStay": {"sample/stay/BookingService.java": [17, 20, 21], "sample/stay/BookingResponse.java": [6]},
+  "BookingApiTest#statusCanBeChanged": {"sample/stay/BookingService.java": [25, 26, 27, 29], "sample/stay/BookingResponse.java": [6]},
+  "BookingApiTest#minNightsNarrowsTheList": {"sample/stay/BookingService.java": [33, 34, 35, 36], "sample/stay/BookingResponse.java": [6]},
+  "BookingApiTest#importAnswersWithACount": {"sample/stay/BookingService.java": [40, 41, 42, 43, 45, 46, 48]},
+  "BookingApiTest#julyIsPeakSeason": {"sample/stay/BookingController.java": [49, 50]}
+}
