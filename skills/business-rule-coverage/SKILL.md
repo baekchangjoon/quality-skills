@@ -33,7 +33,7 @@ if (tier.equals("VIP") && points < 500)   throw new BookingRejectedException("VI
 | | `rule-graph.sh` (기본) | `rule-coverage.sh` |
 |---|---|---|
 | 얻는 것 | 도메인별 보고서, 규칙이 보는 값, 규칙 목록 | 규칙 목록 |
-| 대상 빌드 | 필요 (컴파일된 main 클래스) | 필요 없음 |
+| 대상 빌드 | 필요 (컴파일된 main 클래스) | 필요 없음 (`--exec-dir` 를 줄 때만 필요) |
 | 더 드는 것 | jQAssistant 첫 내려받기 140MB, 돌릴 때마다 15초쯤 | 없음 |
 | 쓸 때 | 어느 도메인이 비었는지 볼 때 | 빌드가 안 되는 저장소, 빠른 확인 |
 
@@ -43,7 +43,7 @@ git clone https://github.com/baekchangjoon/quality-skills ~/quality-skills
 SKILL=~/quality-skills/skills/business-rule-coverage
 
 cd /path/to/my-service                 # 확인할 저장소
-./gradlew classes                      # 또는 mvn compile. rule-coverage.sh만 쓰면 필요 없다
+./gradlew classes                      # 또는 mvn compile. rule-coverage.sh를 --exec-dir 없이 쓰면 필요 없다
 
 # 도메인별 (정적 모드)
 bash $SKILL/scripts/rule-graph.sh --root . --out rule-coverage
